@@ -16,7 +16,7 @@ import libsql_client
 from core.config import (LIMITE_PRODUCTOS, MODO_PRUEBA, PRUEBA_PRODUCTOS_IDS,
                          PRUEBA_ENFERMEDADES_IDS, TURSO_URL, TURSO_TOKEN,
                          KB_BUSQUEDA, KB_INCLUIR_OCULTOS)
-from core.kb import elegir_condiciones
+from core.kb import elegir_condiciones, filtrar_condiciones_especiales
 from core.logs import recortar
 from producto.database import _COLUMNAS, _fila_a_dict
 
@@ -175,6 +175,7 @@ async def buscar_por_kb(mensaje: str) -> tuple[list[dict], list[dict]]:
         return [], []
 
     condiciones = elegir_condiciones(mensaje, filas_alias)
+    condiciones = filtrar_condiciones_especiales(mensaje, condiciones)
     if not condiciones:
         return [], []
 

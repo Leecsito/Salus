@@ -273,7 +273,22 @@ class FusionYFrasesTest(unittest.TestCase):
         self.assertIn("anemia y fatiga", normas)
         self.assertNotIn("anemia", normas)
 
+    def test_fusiones_nuevas_declaradas(self):
+        for origen, destino in (
+                ("dolores de cabeza", "dolor de cabeza"),
+                ("dolor articular", "dolor en las articulaciones"),
+                ("dolores articulares", "dolor en las articulaciones"),
+                ("dificultad para dormir", "insomnio"),
+                ("dificultad para conciliar el sueno", "insomnio"),
+                ("problemas de sueno", "insomnio")):
+            self.assertEqual(mig.FUSIONES_CONDICIONES[origen], destino)
+
     def test_frases_excluidas_no_justifican_relacion(self):
+        for frase in ("La manzanilla se usa tradicionalmente",
+                      "El jengibre se usa tradicionalmente",
+                      "El tulsi se usa tradicionalmente",
+                      "El magnesio contribuye"):
+            self.assertTrue(any(frase in f for f in mig.FRASES_RELLENO_EXCLUIDAS))
         texto = mig.normalizar(
             "Aporta vitaminas y minerales que complementan una alimentación "
             "equilibrada. Ayuda a la gastritis.")
@@ -316,6 +331,74 @@ class FavioPrioridadTest(_BaseKbSQLite):
         nombres = [p["nombre"] for p in productos]
         self.assertLess(nombres.index("Gastriten Gotas 60ml"),
                         nombres.index("Digestyc 30 Sobres"))
+
+
+class ReglasGeneralesTest(unittest.TestCase):
+    def test_terminos_genericos_no_crean_relacion_solteros(self):
+        for termino in ("infeccion", "nervios", "tension", "sensibilidad",
+                        "fatiga", "cansancio", "deshidratacion",
+                        "inflamacion", "dolor"):
+            self.assertIn(termino, mig.TERMINOS_GENERICOS_RELACION)
+        self.assertNotIn("infeccion urinaria", mig.TERMINOS_GENERICOS_RELACION)
+        self.assertNotIn("dolor de cabeza", mig.TERMINOS_GENERICOS_RELACION)
+
+    def test_productos_no_orales_y_veterinarios(self):
+        self.assertEqual(mig._producto_no_oral("Shampoo de Manzanilla", "Tópica"),
+                         (True, False))
+        self.assertEqual(mig._producto_no_oral("Jabón de Sábila", "Oral"),
+                         (True, False))
+        self.assertEqual(mig._producto_no_oral("Crema X", "Tópica"),
+                         (True, False))
+        self.assertEqual(mig._producto_no_oral("UbreSan 500 ml", "Oral"),
+                         (True, True))
+        self.assertEqual(mig._producto_no_oral("Cápsulas X", "Oral"),
+                         (False, False))
+
+    def test_tos_productiva_no_es_tos_seca(self):
+        self.assertTrue(mig._es_tos_productiva(
+            "Ayuda a fluidificar y expulsar la flema en casos de tos."))
+        self.assertTrue(mig._es_tos_productiva("Expectorante para la mucosidad."))
+        self.assertFalse(mig._es_tos_productiva("Alivia la tos seca e irritativa."))
+
+    def test_filtro_tos_productiva_e_infeccion_urinaria(self):
+        condiciones = [
+            {"nombre_norm": "tos", "nombre": "tos"},
+            {"nombre_norm": "tos seca", "nombre": "tos seca"},
+        ]
+        filtradas = core_kb.filtrar_condiciones_especiales(
+            "tengo tos con flema", condiciones)
+        self.assertEqual([c["nombre"] for c in filtradas], ["tos"])
+        condiciones = [
+            {"nombre_norm": "infeccion del tracto urinario itu",
+             "nombre": "Infección del tracto urinario (ITU)"},
+            {"nombre_norm": "infeccion secundaria",
+             "nombre": "infección secundaria"},
+            {"nombre_norm": "infeccion respiratoria aguda",
+             "nombre": "infección respiratoria aguda"},
+        ]
+        filtradas = core_kb.filtrar_condiciones_especiales(
+            "tengo infección urinaria", condiciones)
+        self.assertEqual([c["nombre_norm"] for c in filtradas],
+                         ["infeccion del tracto urinario itu"])
+
+    def test_alias_nuevos(self):
+        articulaciones = {mig.normalizar(a) for a in
+                          mig.ALIAS_GENERICOS[mig.normalizar(
+                              "dolor en las articulaciones")]}
+        self.assertIn("artritis", articulaciones)
+        self.assertIn("artrosis", articulaciones)
+        prostatico = {mig.normalizar(a) for a in
+                      mig.ALIAS_GENERICOS[mig.normalizar("prostatitis")]}
+        self.assertIn("salud prostatica", prostatico)
+        self.assertIn("prostatico", prostatico)
+        itu = {mig.normalizar(a) for a in
+               mig.ALIAS_GENERICOS[mig.normalizar(
+                   "infección del tracto urinario (itu)")]}
+        self.assertIn("tracto urinario", itu)
+        self.assertIn("vias urinarias", itu)
+        nicturia = {mig.normalizar(a) for a in
+                    mig.ALIAS_GENERICOS[mig.normalizar("nicturia")]}
+        self.assertIn("levantarse en la noche a orinar", nicturia)
 
 
 class FlagKbTest(unittest.TestCase):

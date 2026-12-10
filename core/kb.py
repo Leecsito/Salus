@@ -199,3 +199,22 @@ def pide_tratamiento(mensaje: str) -> bool:
         return False
     return any(re.search(rf"\b{re.escape(palabra)}\b", plano)
                for palabra in ("tratamiento", "plan", "protocolo"))
+
+
+def filtrar_condiciones_especiales(mensaje: str, condiciones: list[dict]) -> list[dict]:
+    """Aplica exclusiones generales de tos productiva e infección urinaria."""
+    plano = normalizar(mensaje)
+    tos_productiva = any(palabra in plano for palabra in (
+        "expectorante", "flema", "mucosidad", "tos productiva"))
+    urinario = any(palabra in plano for palabra in (
+        "infeccion urinaria", "infeccion de vias urinarias",
+        "tracto urinario", "vias urinarias"))
+    resultado = []
+    for condicion in condiciones:
+        norm = condicion.get("nombre_norm") or ""
+        if tos_productiva and norm == "tos seca":
+            continue
+        if urinario and "infeccion" in norm and norm != "infeccion del tracto urinario itu":
+            continue
+        resultado.append(condicion)
+    return resultado

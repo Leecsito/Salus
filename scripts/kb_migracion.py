@@ -74,12 +74,46 @@ FRASES_RELLENO_EXCLUIDAS = (
     "Acompaña el cuidado de la piel.",
     "Aceite para hidratar y nutrir la piel.",
     "Aceite para nutrir el cabello y el cuero cabelludo.",
+    "La manzanilla se usa tradicionalmente como infusión suave para el bienestar digestivo y la relajación.",
+    "El jengibre se usa tradicionalmente para el bienestar digestivo y para acompañar la sensación de náusea.",
+    "El tulsi se usa tradicionalmente como apoyo para la relajación y el bienestar general.",
+    "El magnesio contribuye al funcionamiento normal de músculos y nervios y al mantenimiento de los huesos.",
 )
+
+# Términos que no justifican una relación por sí solos; solo dentro de una
+# frase completa ("infección urinaria", "fatiga muscular", etc.).
+TERMINOS_GENERICOS_RELACION = {
+    "infeccion", "infecciones", "nervios", "tension", "sensibilidad",
+    "fatiga", "cansancio", "deshidratacion", "inflamacion", "dolor",
+}
+
+# Productos no orales: solo pueden relacionarse con piel, músculo/articulación
+# o respiratorio tópico. Los veterinarios no generan relaciones.
+NO_ORAL_NOMBRE = (
+    "shampoo", "jabon", "crema", "colirio", "gotas oculares", "gel",
+    "pomada", "unguento", "locion", "aceite topic", "spray nasal",
+    "zahumerio", "frotacion", "agua florida", "astringente",
+)
+VETERINARIO_NOMBRE = ("ubre", "mastitis")
+AREAS_NO_ORAL = {"piel y dermatologia", "dolores y musculoesqueletico",
+                 "respiratorio"}
+
+# Relaciones que no deben existir por seguridad del producto.
+RELACIONES_SEGURIDAD_EXCLUIDAS = {
+    (1096, "tos"),       # Alcanfor En Tabletas: vía oral, tóxico
+    (1096, "tos seca"),
+}
 
 # Fusiones de condiciones por nombre_norm. "anemia y fatiga" se agrega de
 # forma dinámica solo si NO está ligada a la enfermedad Anemia (115).
 FUSIONES_CONDICIONES = {
+    "dolores de cabeza": "dolor de cabeza",
+    "dolor articular": "dolor en las articulaciones",
+    "dolores articulares": "dolor en las articulaciones",
     "dolor en los articulaciones": "dolor en las articulaciones",
+    "dificultad para dormir": "insomnio",
+    "dificultad para conciliar el sueno": "insomnio",
+    "problemas de sueno": "insomnio",
     "fatiga cronica": "fatiga",
     "fatiga cronica y debilidad": "fatiga",
     "fatiga extremada": "fatiga",
@@ -138,6 +172,24 @@ def _rol_prioridad_negocio(enfermedad_id: int, producto_id: int) -> tuple[str, i
     if int(enfermedad_id) == 8 and int(producto_id) in (581, 639):
         return "apoyo", 5
     return "principal", 10
+
+
+def _producto_no_oral(nombre: str, via: str) -> tuple[bool, bool]:
+    """Devuelve (no_oral, veterinario) a partir de nombre y vía."""
+    nombre_norm = normalizar(nombre)
+    if any(palabra in nombre_norm for palabra in VETERINARIO_NOMBRE):
+        return True, True
+    no_oral = any(palabra in nombre_norm for palabra in NO_ORAL_NOMBRE)
+    via_norm = normalizar(via)
+    if via_norm and "oral" not in via_norm:
+        no_oral = True
+    return no_oral, False
+
+
+def _es_tos_productiva(texto_norm: str) -> bool:
+    """True si la ficha describe tos productiva/expectorante."""
+    return any(palabra in texto_norm for palabra in (
+        "expectorante", "flema", "mucosidad", "tos productiva"))
 
 
 def _sin_frases_relleno(texto_norm: str) -> str:
@@ -275,12 +327,14 @@ ALIAS_GENERICOS = {
         "próstata", "problemas de próstata", "próstata inflamada",
         "me arde al orinar", "orino seguido", "chorro débil",
         "dolor al orinar", "ganas de orinar", "molestias de próstata",
+        "salud prostática", "prostático",
     ],
     normalizar("nicturia"): [
         "nicturia", "orino mucho en la noche", "me levanto a orinar",
         "me levanto de noche a orinar", "voy mucho al baño en la noche",
         "tengo que orinar de noche", "despierto para orinar",
         "orina frecuente en la noche", "levantarse de noche a orinar",
+        "levantarse en la noche a orinar",
     ],
     normalizar("estreñimiento"): [
         "estreñimiento", "estoy estreñido", "estoy estreñida",
@@ -293,10 +347,13 @@ ALIAS_GENERICOS = {
     ],
     normalizar("insomnio"): [
         "insomnio", "no puedo dormir", "me cuesta dormir", "no duermo bien",
+        "dificultad para dormir", "dificultad para conciliar el sueño",
+        "problemas de sueño", "me despierto en la noche",
     ],
     normalizar("estrés"): [
         "estrés", "estresado", "estresada", "ando estresado",
-        "ando estresada", "agobio", "tensión", "nervios",
+        "ando estresada", "agobio", "tensión", "tensión nerviosa",
+        "nervios", "nerviosismo", "estado nervioso",
     ],
     normalizar("ansiedad"): [
         "ansiedad", "ansioso", "ansiosa", "ataque de pánico", "nervios",
@@ -327,8 +384,7 @@ ALIAS_GENERICOS = {
         "malestar digestivo",
     ],
     normalizar("dormir"): [
-        "dormir", "no puedo dormir", "me cuesta dormir", "descanso",
-        "descansar", "sueño", "dormir bien", "insomnio",
+        "dormir", "descanso", "descansar", "sueño", "dormir bien",
     ],
     normalizar("colesterol"): ["colesterol", "colesterol alto"],
     normalizar("triglicéridos"): ["triglicéridos", "triglicéridos altos"],
@@ -338,6 +394,7 @@ ALIAS_GENERICOS = {
     ],
     normalizar("infección del tracto urinario (itu)"): [
         "infección urinaria", "infección de orina", "itu", "ardor al orinar",
+        "infección de vías urinarias", "tracto urinario", "vías urinarias",
     ],
     normalizar("dolor en los articulaciones"): [
         "me duelen las articulaciones", "dolor de articulaciones",
@@ -345,7 +402,11 @@ ALIAS_GENERICOS = {
     ],
     normalizar("dolor en las articulaciones"): [
         "me duelen las articulaciones", "dolor de articulaciones",
-        "dolor articular", "articulaciones",
+        "dolor articular", "dolores articulares", "artritis", "artrosis",
+        "articulaciones",
+    ],
+    normalizar("dolor de cabeza"): [
+        "dolores de cabeza", "me duele la cabeza", "jaqueca", "cefalea",
     ],
 }
 
@@ -450,8 +511,8 @@ async def _cargar_fuentes(db):
             "SELECT tratamiento_id, producto_id, orden FROM tratamiento_productos "
             "ORDER BY tratamiento_id, orden, id"),
         "productos": await filas(
-            "SELECT id, nombre_producto, para_que_sirve, descripcion, oculto, stock "
-            "FROM productos ORDER BY id"),
+            "SELECT id, nombre_producto, para_que_sirve, descripcion, oculto, stock, "
+            "via_administracion FROM productos ORDER BY id"),
     }
 
 
@@ -553,18 +614,32 @@ def _construir(fuentes):
                      f"tratamiento previo: {tratamiento.get('nombre', '')}"),
         })
 
-    productos = {int(f[0]): {"nombre": f[1], "para": f[2] or ""}
+    productos = {int(f[0]): {"nombre": f[1], "para": f[2] or "",
+                             "via": f[6] if len(f) > 6 else ""}
                  for f in fuentes["productos"]}
     for producto_id, producto in productos.items():
         para_norm = _sin_frases_relleno(normalizar(producto["para"]))
         if not para_norm:
             continue
+        no_oral, veterinario = _producto_no_oral(
+            producto["nombre"], producto.get("via") or "")
+        if veterinario:
+            continue
+        tos_productiva = _es_tos_productiva(para_norm)
         encontrados = []
         for clave, condicion in condiciones.items():
+            if (producto_id, clave) in RELACIONES_SEGURIDAD_EXCLUIDAS:
+                continue
+            if no_oral and normalizar(condicion.get("area") or "") not in AREAS_NO_ORAL:
+                continue
+            if clave == "tos seca" and tos_productiva:
+                continue
             texto = _limpiar_exclusiones(para_norm, clave)
             mejor = None
             for alias in aliases.get(clave, []):
                 if not _alias_especifico(alias["alias_norm"]):
+                    continue
+                if alias["alias_norm"] in TERMINOS_GENERICOS_RELACION:
                     continue
                 if _frase_en(texto, alias["alias_norm"]):
                     posicion = texto.find(alias["alias_norm"])
@@ -577,6 +652,10 @@ def _construir(fuentes):
         encontrados.sort(key=lambda item: (item[0], item[1]))
         for _, clave, alias in encontrados[:MAX_RELACIONES_FICHA]:
             rol = _rol_ficha(producto, aliases.get(clave, []))
+            if clave == "prostatitis" and not any(
+                    _frase_en(para_norm, termino)
+                    for termino in ("inflamacion", "prostatitis")):
+                rol = "apoyo"
             if clave == "estrenimiento" and producto_id in (581, 639):
                 rol = "principal"
             prioridad = 10 if rol == "principal" else 5
@@ -591,7 +670,65 @@ def _construir(fuentes):
                 "nota": f"ficha: {frase}",
             })
 
+    # Filtro final de seguridad/área: veterinarios fuera y no orales solo en
+    # piel, músculo/articulación o respiratorio tópico.
+    for llave, relacion in list(relaciones.items()):
+        producto = productos.get(int(relacion["producto_id"])) or {}
+        no_oral, veterinario = _producto_no_oral(
+            producto.get("nombre") or "", producto.get("via") or "")
+        condicion = condiciones.get(relacion["clave"]) or {}
+        area = normalizar(condicion.get("area") or "")
+        if veterinario or (no_oral and area not in AREAS_NO_ORAL):
+            relaciones.pop(llave, None)
+
+    _aplicar_overrides(condiciones, relaciones)
+
     return condiciones, aliases, relaciones, productos
+
+
+def _aplicar_overrides(condiciones: dict, relaciones: dict) -> None:
+    """Aplica scripts/kb_overrides.csv al final, sin crear condiciones."""
+    ruta = RAIZ / "scripts" / "kb_overrides.csv"
+    if not ruta.exists():
+        return
+    por_norm = {clave: clave for clave in condiciones}
+    por_nombre = {c["nombre"].strip().lower(): clave
+                  for clave, c in condiciones.items()}
+    with open(ruta, "r", encoding="utf-8-sig", newline="") as archivo:
+        for fila in csv.DictReader(archivo):
+            try:
+                producto_id = int(str(fila.get("producto_id") or "").strip())
+            except ValueError:
+                continue
+            nombre_cond = (fila.get("condicion") or "").strip()
+            clave = por_nombre.get(nombre_cond.lower())
+            if clave is None:
+                clave = por_norm.get(normalizar(nombre_cond))
+            if clave is None:
+                continue
+            accion = (fila.get("accion") or "").strip().upper()
+            llave = (producto_id, clave)
+            if accion == "QUITAR":
+                relaciones.pop(llave, None)
+                continue
+            if accion == "CAMBIAR A APOYO":
+                actual = relaciones.get(llave)
+                if actual is not None:
+                    actual["rol"] = "apoyo"
+                    actual["prioridad"] = 5
+                continue
+            if accion.startswith("AGREGAR"):
+                rol = "apoyo" if "APOYO" in accion else "principal"
+                _elegir_relacion(relaciones, {
+                    "producto_id": producto_id,
+                    "clave": clave,
+                    "rol": rol,
+                    "prioridad": 10 if rol == "principal" else 5,
+                    "fuente": "ficha",
+                    "verificado": 0,
+                    "nota": (fila.get("motivo") or fila.get("frase")
+                             or "override manual"),
+                })
 
 
 def _frase_de_ficha(texto: str, alias: str) -> str:
