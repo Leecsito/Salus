@@ -36,8 +36,10 @@ def _termino(mensajes: list) -> str:
             break
     for clave in ("biogastrin", "colageno", "colágeno", "omega"):
         if clave in texto:
-            return {"colageno": "colageno", "colágeno": "colageno"}.get(
-                clave, clave)
+            return {"biogastrin": "Biogastrin Jarabe",
+                    "colageno": "Colageno",
+                    "colágeno": "Colageno",
+                    "omega": "Omega 3 2400 mg 100 Soft"}[clave]
     return "producto"
 
 

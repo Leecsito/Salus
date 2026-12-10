@@ -222,6 +222,7 @@ def main() -> int:
     args = parser.parse_args()
 
     asegurar_dirs()
+    escribir_csv(RUTA, CAMPOS, [])
     mock, _, mock_url = iniciar_mock("ok")
     try:
         print("a) Reinicio del servidor")

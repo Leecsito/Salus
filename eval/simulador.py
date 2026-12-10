@@ -67,49 +67,79 @@ class EstadoConsulta:
 class MuestreadorRecursos(threading.Thread):
     """Muestrea CPU/RAM del proceso del servidor y sus hijos cada `intervalo` s."""
 
-    def __init__(self, pid: int, estado: EstadoConsulta, intervalo: float = 1.0):
+    def __init__(self, pid: int, estado: EstadoConsulta, intervalo: float = 1.0,
+                 ruta: Path | None = None, truncar: bool = False):
         super().__init__(daemon=True, name="muestreador-recursos")
         self.pid = pid
         self.estado = estado
         self.intervalo = intervalo
+        self.ruta = Path(ruta) if ruta else RUTA_RECURSOS
+        self.truncar = truncar
         self._detener = threading.Event()
         self._archivo = None
+        self._ultimo_por_pid: dict[int, float] = {}
+        self._ultimo_t = time.perf_counter()
 
     def detener(self) -> None:
         self._detener.set()
+
+    def _cpu_total(self, proceso) -> float | None:
+        try:
+            tiempos = proceso.cpu_times()
+            return float(tiempos.user + tiempos.system)
+        except psutil.Error:
+            return None
 
     def run(self) -> None:
         try:
             raiz = psutil.Process(self.pid)
         except psutil.Error:
             return
-        nuevo = not RUTA_RECURSOS.exists()
-        self._archivo = open(RUTA_RECURSOS, "a", encoding="utf-8", newline="")
+        self.ruta.parent.mkdir(parents=True, exist_ok=True)
+        modo = "w" if self.truncar else "a"
+        nuevo = self.truncar or not self.ruta.exists()
+        self._archivo = open(self.ruta, modo, encoding="utf-8", newline="")
         escritor = csv.writer(self._archivo, lineterminator="\n")
         if nuevo:
             escritor.writerow(CAMPOS_RECURSOS)
             self._archivo.flush()
         try:
+            # Línea base: el primer delta de CPU es 0.
             for proceso in [raiz] + raiz.children(recursive=True):
-                try:
-                    proceso.cpu_percent(interval=None)
-                except psutil.Error:
-                    continue
+                total = self._cpu_total(proceso)
+                if total is not None:
+                    self._ultimo_por_pid[proceso.pid] = total
+            self._ultimo_t = time.perf_counter()
             while not self._detener.wait(self.intervalo):
-                cpu = 0.0
-                rss = 0
-                memoria = 0.0
+                ahora = time.perf_counter()
                 try:
                     procesos = [raiz] + raiz.children(recursive=True)
-                    for proceso in procesos:
-                        try:
-                            cpu += proceso.cpu_percent(interval=None)
-                            rss += proceso.memory_info().rss
-                            memoria += proceso.memory_percent()
-                        except psutil.Error:
-                            continue
                 except psutil.Error:
-                    pass
+                    procesos = [raiz]
+                delta_cpu = 0.0
+                rss = 0
+                memoria = 0.0
+                vivos = set()
+                for proceso in procesos:
+                    vivos.add(proceso.pid)
+                    total = self._cpu_total(proceso)
+                    if total is not None:
+                        anterior = self._ultimo_por_pid.get(proceso.pid)
+                        if anterior is not None:
+                            delta_cpu += max(0.0, total - anterior)
+                        self._ultimo_por_pid[proceso.pid] = total
+                    try:
+                        rss += proceso.memory_info().rss
+                        memoria += proceso.memory_percent()
+                    except psutil.Error:
+                        continue
+                # Descarta PIDs que ya no existen para no acumular basura.
+                self._ultimo_por_pid = {
+                    pid: valor for pid, valor in self._ultimo_por_pid.items()
+                    if pid in vivos}
+                intervalo_real = max(ahora - self._ultimo_t, 1e-6)
+                cpu = delta_cpu / intervalo_real * 100
+                self._ultimo_t = ahora
                 escritor.writerow([
                     datetime.now().astimezone().isoformat(timespec="seconds"),
                     self.estado.get(),

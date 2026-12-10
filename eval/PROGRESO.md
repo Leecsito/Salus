@@ -32,3 +32,23 @@
 - `eval/requirements-eval.txt` con `psutil`, `matplotlib`, `openpyxl` y `waitress` (gunicorn no corre en Windows).
 - `eval/CHECKLIST_DESPLIEGUE.md` creado con 14 puntos y estados.
 - Limitación registrada: **gunicorn requiere Linux**; la instancia local de evaluación usará `waitress` (1 proceso, 8 hilos).
+
+### 00:10 — Fase 2: simulador
+- `eval/comun.py` (CSV, servidor local, catálogo, validación) y `eval/simulador.py` (100 consultas, reanudable, pausa de 15 s, muestreo psutil, espera por cuota).
+- Smoke tests: B001 OK; A014 y A015 revelaron dos problemas de flujo:
+  1. `tratamiento` no aceptaba «continuar» después de presentar el plan (el propio bot ofrece «pasamos a la compra»). Se añadió a `_RE_AFIRMACION` y un test.
+  2. La transición a `venta` consume un turno extra: el resumen del carrito aparece en el siguiente mensaje y las cantidades enviadas en ese turno se pierden. **No se cambió el flujo de negocio**; la validación de venta lo detecta y lo marca `revisar`.
+- Se inició la ejecución completa a las 00:10 (puerto 8000), en segundo plano.
+
+### 00:15 — Fase 3: fiabilidad
+- `eval/tolerancia.py` (20 solicitudes por escenario), `eval/recuperacion.py` (10 repeticiones), `eval/monitor_disponibilidad.py` y `eval/mock_groq.py`.
+- Smoke tests: tolerancia 4/4 OK; recuperación de reinicio OK y corte de Turso **encontró un 500** cuando Turso falla en fase `producto`. Se corrigió `producto.responder` para degradar a un mensaje genérico 200 y se añadió un test. La recuperación pasó a OK.
+- El monitor de Render arrancó a las 00:21: `/api/health` aún no está desplegado en `main`, por lo que cae a `/` y lo anota. Primera petición con timeout de 30 s (instancia dormida).
+
+### 00:22 — Corrección del muestreo de recursos
+- El primer muestreo de CPU daba 0: el lanzador `venv\Scripts\python.exe` crea el proceso real de waitress como hijo y `cpu_percent` sobre objetos nuevos siempre devolvía 0.
+- Se reemplazó por deltas de `cpu_times()` por PID y se añadió `eval/muestrear_ahora.py` para corregir el muestreo sin reiniciar las consultas. `recursos.csv` cubre desde la consulta en curso (B027) en adelante; la cobertura se reporta en el informe.
+
+### 00:25 — Fase 4: análisis
+- `eval/analisis.py`: `resumen.json`, `tablas.xlsx`, 6 gráficos PNG e `INFORME_RESULTADOS.md` generados desde los CSV. Se probó con datos parciales (sin inventar cifras; las métricas ausentes se escriben «No medido»).
+- `DOCUMENTACION.md` actualizado: variables nuevas, `/api/health`, protección de logs, carpeta `eval/` y comandos de reproducción.

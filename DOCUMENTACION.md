@@ -90,6 +90,21 @@ Salus/
 └── static/
     ├── style.css                # Estilos (tema verde, burbujas, animaciones)
     └── script.js                # Lógica cliente: Fetch API, indicador de escritura, reset
+
+eval/                            # Evaluación de tesis (Fase 6, ISO/IEC 25010)
+├── simulador.py                 # 100 consultas: latencia, recursos y validación
+├── monitor_disponibilidad.py    # Monitor de Render cada 60 s (máx. 8 h)
+├── tolerancia.py                # Fallos controlados: keys, 429, Tavily y Turso
+├── recuperacion.py              # Reinicio del servidor y corte/restauración de Turso
+├── analisis.py                  # resumen.json, tablas.xlsx, gráficos e informe
+├── comun.py                     # Utilidades compartidas (CSV, servidor, validación)
+├── mock_groq.py                 # Mock local de Groq para pruebas de fiabilidad
+├── consultas_100.json           # 100 consultas (35 bajo / 35 medio / 30 alto)
+├── requirements-eval.txt        # psutil, matplotlib, openpyxl y waitress
+├── CHECKLIST_DESPLIEGUE.md      # Estado de los puntos de despliegue
+├── PROGRESO.md                  # Bitácora de la ejecución nocturna
+├── INFORME_RESULTADOS.md        # Capítulo de resultados generado desde los CSV
+└── resultados/                  # CSV, resumen.json, tablas.xlsx y PNG generados
 ```
 
 > Cada paquete (`core/`, `saludo/`, `atencion/`, `asesoria/`, `producto/`, `tratamiento/`, `venta/`, `historial/`) incluye un `__init__.py` vacío.
@@ -233,6 +248,9 @@ El estado de la conversación vive en la **sesión de Flask**, lo que permite qu
 | `TURSO_TOKEN` | `TURSO_TOKEN` | Token de lectura de Turso para catálogo, historial y tratamiento. |
 | `TURSO_TOKEN_ESCRITURA` | `TURSO_AUTH_TOKEN` / `TURSO_TOKEN_ESCRITURA` | Token con permiso de escritura para `venta`. Si se omite, cae a `TURSO_TOKEN`; con un token de solo lectura la confirmación falla de forma segura (sin PIN). |
 | `SECRET_KEY` | `SECRET_KEY` | Clave de firma de la cookie de sesión. **Obligatoria**, sin default. |
+| `LOGS_TOKEN` | `LOGS_TOKEN` | Token opcional de `/api/logs` y `/api/logs/clear`. Si está vacío, el panel queda abierto (desarrollo). |
+| `EVAL_SIMULAR_PEDIDO` | `EVAL_SIMULAR_PEDIDO` | Si está activo (`1`, `true`, `sí`), `venta/database.confirmar_pedido` no escribe en Turso y devuelve un ID `NGSIM` + fecha + secuencia. Solo para la evaluación de tesis; apagado por defecto. |
+| `GROQ_BASE_URL` | `GROQ_BASE_URL` | Base URL alternativa del SDK de Groq. Solo la usan las pruebas de tolerancia para apuntar a un mock local; vacío = API oficial. |
 
 - **`validar_config()`:** lanza `EnvironmentError` con el detalle de las variables faltantes. **Se invoca al importar `app.py`**: si falta alguna variable crítica, el arranque falla con un error claro en logs. Si `MODO_PRUEBA` está activo, exige que `PRUEBA_PRODUCTOS_IDS` y `PRUEBA_ENFERMEDADES_IDS` tengan al menos un ID y registra un `INFO` con el resumen: `MODO_PRUEBA activo: N productos, M enfermedades`.
 
@@ -291,7 +309,7 @@ El estado de la conversación vive en la **sesión de Flask**, lo que permite qu
 - **Propósito:** trazar el recorrido de cada mensaje para pulir el chat: qué módulo entra, qué prompt y modelo actúan, qué decide la IA, cuánto tarda y dónde falla.
 - **Destinos:** consola (Render) con formato `[hora] NIVEL módulo mensaje`, y un buffer circular en memoria (`deque`, últimas `LOGS_BUFFER` entradas, default 500) expuesto por `GET /api/logs`.
 - **Módulos registrados:** `salus.app`, `salus.flujo`, `salus.saludo`, `salus.atencion`, `salus.asesoria`, `salus.producto`, `salus.extractor`, `salus.vendedor`, `salus.buscador`, `salus.turso`, `salus.tratamiento`, `salus.tratamiento.database`, `salus.venta`, `salus.venta.database`, `salus.historial`, `salus.historial.sintomas`, `salus.groq`.
-- **Seguridad:** las API keys se enmascaran (`gsk_XXXXX…XXXX`); los textos se recortan a 160–200 caracteres; el buffer nunca se escribe a disco. `/api/logs` está **abierto sin token** (pensado para pruebas; ver pendiente en §8).
+- **Seguridad:** las API keys se enmascaran (`gsk_XXXXX…XXXX`); los textos se recortan a 160–200 caracteres; el buffer nunca se escribe a disco. `/api/logs` exige `?token=` o `X-Logs-Token` cuando `LOGS_TOKEN` está definido; sin la variable se mantiene abierto para desarrollo (ver §8).
 - **Niveles:** `INFO` para el flujo normal (prompt, key, decisión, tiempos), `WARNING` para rotaciones de key o búsquedas sin resultados, `ERROR` para excepciones con traceback en consola.
 - **Limpieza:** el botón **Limpiar** del panel llama a `POST /api/logs/clear`, que vacía el buffer del servidor (no solo la vista); la siguiente consulta ya devuelve vacío.
 - **Variables:** `LOG_LEVEL` (default `INFO`), `LOGS_BUFFER` (default `500`).
@@ -591,7 +609,7 @@ LIMIT ?
 
 - **Propósito:** Punto de entrada web: valida la petición, delega en `flujo.despachar` y serializa JSON. **No contiene lógica de fases.**
 - **Arranque:** `validar_config()` se ejecuta al importar el módulo; si faltan credenciales, la app no arranca (error claro en logs, en lugar de fallar en la primera petición).
-- **Rate limiting:** Flask-Limiter limita `/api/chat` a 30 req/minuto y 500/día por IP, y `/api/logs` a 60 req/minuto (almacenamiento en memoria; con 1 worker los contadores y el buffer de logs son coherentes).
+- **Rate limiting:** Flask-Limiter limita `/api/chat` a 30 req/minuto y 500/día por IP, y `/api/logs` a 60 req/minuto (almacenamiento en memoria; con 1 worker los contadores y el buffer de logs son coherentes). `/api/health` está exento para que los monitores puedan consultarlo sin restricciones.
 - **Seguridad de sesión:** cookies `HttpOnly`, `SameSite=Lax` y `Secure` activado en Render (`RENDER` presente en el entorno).
 - **Observabilidad:** registra el inicio y fin de cada petición (`fase`, mensaje recortado, latencia total, respuesta recortada), los rechazos 400 y las excepciones con traceback. **Excepción de privacidad:** cuando la fase de origen o destino es `historial`, `tratamiento` o `venta`, el mensaje y la respuesta se sustituyen por `<omitido por privacidad>` para no guardar datos de salud, nombres/teléfonos ni contenido del pedido en el buffer de logs.
 - **Rutas:**
@@ -599,9 +617,10 @@ LIMIT ?
 | Método y ruta | Descripción |
 |---------------|-------------|
 | `GET /` | Inicializa la sesión si está vacía y renderiza `templates/index.html`. |
+| `GET /api/health` | Salud del servicio: `{"status":"ok"}` sin llamar a Groq. Con `?deep=1` ejecuta `SELECT 1` en Turso (200/503 JSON). Exento de rate limit. |
 | `POST /api/chat` | Recibe `{"mensaje": "..."}`, despacha según `session['fase']`. Limitado a 30 req/min y 500/día por IP. |
-| `GET /api/logs` | Devuelve las últimas entradas del buffer (`?limit=1..500`). **Abierto, sin token.** |
-| `POST /api/logs/clear` | Vacía el buffer de logs del servidor (botón Limpiar del panel). |
+| `GET /api/logs` | Devuelve las últimas entradas del buffer (`?limit=1..500`). Si `LOGS_TOKEN` está definido, exige `?token=` o la cabecera `X-Logs-Token`. |
+| `POST /api/logs/clear` | Vacía el buffer de logs del servidor (botón Limpiar del panel). Mismo token que `/api/logs`. |
 | `POST /api/reset` | `session.clear()`; devuelve `{"status": "ok"}`. |
 
 - **Sesión:** `app.secret_key = core.config.SECRET_KEY` (única fuente). Al ser obligatoria, `validar_config()` garantiza que nunca se firme con un default público.
@@ -791,7 +810,7 @@ WHERE p.id IN (?, ?, …)
 6. **Salida JSON estricta:** recepción, asesoría y extracción usan `response_format={"type": "json_object"}` y parsean con `json.loads`. El contrato de cada prompt es parte del código: cambiarlo exige actualizar el parseo en el mismo commit.
 7. **Errores siempre en JSON:** los handlers globales de `app.py` impiden que Flask devuelva HTML de error, lo que rompería el `response.json()` del frontend.
 8. **Protección de cuota:** el endpoint público `/api/chat` está limitado por IP (30 req/min, 500/día) y los errores internos nunca se muestran al usuario; ambos cambios protegen la cuota gratuita de Groq y evitan filtrar detalles internos.
-9. **Logs efímeros y con datos recortados:** el buffer vive en memoria (no se escribe a disco), guarda las últimas `LOGS_BUFFER` entradas y recorta los textos. Las API keys siempre van enmascaradas. En las fases `historial` y `tratamiento` se omite el contenido del mensaje y de la respuesta (`<omitido por privacidad>`) para no registrar datos de salud. El panel `/api/logs` queda abierto (sin token) para pruebas; si el chat se abre a usuarios reales, conviene restringirlo (ver §8).
+9. **Logs efímeros y con datos recortados:** el buffer vive en memoria (no se escribe a disco), guarda las últimas `LOGS_BUFFER` entradas y recorta los textos. Las API keys siempre van enmascaradas. En las fases `historial` y `tratamiento` se omite el contenido del mensaje y de la respuesta (`<omitido por privacidad>`) para no registrar datos de salud. `/api/logs` usa `LOGS_TOKEN` si está definido; sin la variable queda abierto para desarrollo (ver §8).
 10. **Producto ya no es terminal:** mantiene contexto entre turnos y puede derivar a `tratamiento` o `venta` cuando el cliente muestra esas intenciones; `POST /api/reset` (botón ↺) sigue volviendo al saludo.
 11. **Historial, tratamiento y venta implementados:** `historial/` tiene dos modos, intake, reconocimiento de síntomas y validación. `tratamiento/` busca enfermedades por peso de síntomas, trae protocolos/productos/precauciones, aplica seguridad y disponibilidad, y presenta el plan. `venta/` arma el carrito con la semilla de tratamiento/producto, calcula promos de `producto_categoria`, pide nombre/teléfono, registra cliente anónimo + factura + ítems en una transacción y devuelve ID/PIN/WhatsApp. Se entra a `venta` desde `tratamiento` (plan aceptado) o desde `producto` (producto elegido).
 12. **Saludo inicial:** la conversación arranca en `saludo`; el LLM genera una bienvenida variada (enfoques aleatorios) sin asumir productos, y el primer mensaje del cliente solo se usa como contexto (no se clasifica). A partir del siguiente turno, todo pasa por `atencion`.
@@ -867,6 +886,9 @@ python migracion_cie10.py
 | `SECRET_KEY` | Sí | `token_hex(32)` | Firma de la cookie de sesión. Sin ella la app no arranca. |
 | `LOG_LEVEL` | No | `INFO` | Nivel mínimo de logging (`DEBUG`, `INFO`, `WARNING`, `ERROR`). |
 | `LOGS_BUFFER` | No | `500` | Entradas conservadas en memoria para el panel de logs. |
+| `LOGS_TOKEN` | No | `token_largo` | Si se define, `/api/logs` y `/api/logs/clear` exigen `?token=` o `X-Logs-Token`. Sin él, el panel queda abierto (desarrollo). |
+| `EVAL_SIMULAR_PEDIDO` | No | `1` | Solo evaluación: `confirmar_pedido` no escribe en Turso y devuelve `NGSIM` + fecha + secuencia. Default: desactivado. |
+| `GROQ_BASE_URL` | No | `http://127.0.0.1:9000/v1` | Solo evaluación: apunta el SDK de Groq a un mock local para las pruebas de tolerancia. Vacío = API oficial. |
 
 Ejemplo de configuración del modo de prueba para **Render** (las listas son obligatorias y no pueden quedar vacías mientras `MODO_PRUEBA=1`):
 
@@ -911,6 +933,35 @@ curl -b cookies.txt -c cookies.txt -X POST http://127.0.0.1:5000/api/chat \
 curl -b cookies.txt -X POST http://127.0.0.1:5000/api/reset
 ```
 
+### F. Evaluación de tesis (ISO/IEC 25010)
+
+La carpeta `eval/` contiene el arnés de la Fase 6 del perfil de tesis:
+100 consultas simuladas (35 bajo, 35 medio, 30 alto), disponibilidad,
+tolerancia a fallos, recuperación y el análisis que genera tablas, gráficos e
+informe. Requiere las dependencias adicionales de `eval/requirements-eval.txt`
+(`psutil`, `matplotlib`, `openpyxl` y `waitress`).
+
+```bash
+python eval/simulador.py              # 100 consultas (reanudable)
+python eval/monitor_disponibilidad.py # Render cada 60 s, máx. 8 h
+python eval/tolerancia.py             # 20 solicitudes por escenario de fallo
+python eval/recuperacion.py           # 10 repeticiones por caso
+python eval/analisis.py               # resumen.json, tablas.xlsx, PNG e informe
+```
+
+El simulador inyecta `MODO_PRUEBA=1` (60 productos; enfermedades 8 y 77) y
+`EVAL_SIMULAR_PEDIDO=1` en el proceso hijo, de modo que la confirmación de
+pedidos devuelve IDs `NGSIM...` sin escribir en Turso. La latencia se mide con
+`time.perf_counter`, los recursos con `psutil` cada 1 s y la validación funcional
+se guarda en `eval/resultados/consultas.csv`. `gunicorn` no arranca en Windows;
+la instancia local usa `waitress` con 1 proceso y 8 hilos (en Render se mantiene
+gunicorn). Los detalles y las salidas están en `eval/README.md`.
+
+> [!NOTE]
+> `/api/health` responde `{"status":"ok"}` sin llamar a Groq; con `?deep=1` hace
+> un `SELECT 1` a Turso. Es el endpoint que usa el monitor de disponibilidad y
+> está exento de rate limit.
+
 ---
 
 ## 8. Deuda Técnica y Buenas Prácticas
@@ -949,12 +1000,19 @@ curl -b cookies.txt -X POST http://127.0.0.1:5000/api/reset
 - Venta implementada (2026-11): `venta/venta.py` arma el carrito desde la semilla de `tratamiento`/`producto`, permite cambiar cantidades y quitar ítems, pide nombre/teléfono y confirma en un solo `db.batch` transaccional. `venta/precios.py` replica las promos de `producto_categoria` (2x1 con/sin valor, descuento_pct, descuento_fijo, precio_especial; inválidas usan `precio1`). `venta/database.py` crea cliente anónimo, factura `NGAAAAMMDDNNNNN`, PIN y `factura_items` con precio congelado; `venta/whatsapp.py` genera el mensaje y el enlace con el número `593963379526`. `TURSO_TOKEN_ESCRITURA` (o `TURSO_AUTH_TOKEN`) es necesario para escribir; si falla, no se muestra PIN y se pide reintentar. Tests nuevos en `tests/test_venta.py` (33): precios por promo, carrito, nombre/teléfono, checkout simulado, PIN, WhatsApp, errores, afiliado, disponibilidad y entradas desde tratamiento/producto. Total: 141 tests.
 - Modo de prueba (2026-12): `core/config.py` lee `MODO_PRUEBA`/`PRUEBA_PRODUCTOS_IDS`/`PRUEBA_ENFERMEDADES_IDS` y `validar_config()` impide arrancar si el modo está activo con alguna lista vacía. Con el modo activo, producto/tratamiento/venta añaden `AND p.id IN (?, …)` con parámetros vinculados, `buscar_enfermedades` limita por `e.id IN (?, …)` y venta descarta con `WARNING` cualquier producto fuera de la lista; el reconocimiento de síntomas no se filtra y la respuesta sin enfermedades compatibles no cambia. Con el modo apagado el comportamiento se mantiene. Tests nuevos en `tests/test_modo_prueba.py` (14); suite completa: 155 tests OK (`python -m unittest discover -s tests -p "test_*.py"`).
 
+**Resueltas en la evaluación de tesis (2026-12):**
+
+- **Simulación de pedidos para la evaluación:** `EVAL_SIMULAR_PEDIDO=1` hace que `venta/database.confirmar_pedido` devuelva `NGSIM<AAAAMMDD><NNNNN>` + PIN sin escribir en Turso; el resto del flujo (resumen, WhatsApp y PIN) no cambia. Apagado por defecto.
+- **Endpoint de salud:** `GET /api/health` → `{"status":"ok"}` sin Groq; `?deep=1` ejecuta `SELECT 1` contra Turso (200/503 JSON). Exento de rate limit.
+- **Panel de logs protegido:** con `LOGS_TOKEN`, `/api/logs` y `/api/logs/clear` exigen token; el frontend lo pide una vez y lo guarda en memoria.
+- **Correcciones de robustez detectadas en la evaluación:** `producto.responder` captura cualquier fallo de la búsqueda (Turso caído) y devuelve un mensaje genérico 200 en lugar de propagar un 500; `tratamiento` acepta «continuar/listo/sigamos» después de presentar el plan para pasar a venta.
+
 **Pendientes:**
 
 1. **Fases implementadas; pendiente de negocio:** `historial`, `tratamiento` y `venta` ya tienen lógica completa. `venta` replica el checkout híbrido de WhatsApp, no una pasarela de pago; cualquier cambio de método de pago/confirmación debe definirse con el negocio. El token de escritura (`TURSO_AUTH_TOKEN`) debe configurarse en Render para que la confirmación funcione.
 2. **Tests parciales:** `tests/` cubre producto (ranking, presentación, seguimientos, stock, `requiere_web`, small talk, latencia, normalización, vendedor, repregunta, estado compacto y secuencia manual), atención/asesoría, historial clínico, tratamiento (disponibilidad/seguridad/gravedad/transiciones), venta (precios/promos, carrito, checkout, PIN, WhatsApp, errores, afiliado, disponibilidad y entradas), migración CIE-10 y la guarda de `flujo.despachar`, con mocks/SQLite y una prueba de catálogo real; falta un pipeline de CI. Acción sugerida: ampliar los contratos con mocks de Groq/Turso y automatizar la ejecución en cada push.
 3. **Fallback 429 sin backoff exponencial:** se espera un `time.sleep(2)` fijo por key. Es aceptable en la capa gratuita, pero un backoff creciente sería más robusto.
-4. **Panel de logs abierto:** `/api/logs` no pide credenciales y muestra (recortados) los mensajes de los usuarios. Las fases `historial`, `tratamiento` y `venta` ya omiten el contenido clínico/pedido, pero el resto de fases sigue expuesto. Acción sugerida: protegerlo antes de abrir el chat al público.
+4. **Panel de logs (resuelto en 2026-12 con `LOGS_TOKEN`):** `/api/logs` y `/api/logs/clear` exigen `?token=` o `X-Logs-Token` cuando la variable está definida; el panel del frontend pide el token una vez y lo conserva en memoria. Si `LOGS_TOKEN` no se define, el panel sigue abierto para desarrollo. **Acción de despliegue:** definir `LOGS_TOKEN` en Render antes de abrir el chat al público.
 5. **Verificación web perfeccionable:** el filtro de `buscador.py` exige que todas las palabras del término aparezcan en el resultado, pero no puntúa la fuente; si aparecen fragmentos ambiguos, conviene priorizar dominios oficiales (`naturesgreenec.com`, marca) y revisar `UMBRAL_APROXIMADO` con casos reales. Acción sugerida: anotar falsos positivos desde los logs (`Web | descartados…`) y ajustar.
 6. **Fichas genéricas (punto 4, pendiente de aprobación):** `enrich_products.py` acepta fichas de marketing ("calma y el equilibrio", "bienestar general") con confianza media/alta y marca `info_completada = 1`; no se modificó en esta sesión. El chat ya neutraliza los claims de esas fichas, pero la data sigue siendo genérica. Acción sugerida: validar especificidad, re-enriquecer ids 230, 307, 419, 563 y 786, y revisar 964/965 (Nervo Stres: antioxidante, no estrés emocional).
 7. **Decisión sobre `oculto`:** el chat consulta también `oculto = 1` (filtro retirado a pedido del negocio). Falta que el usuario decida si se mantiene así o se restaura el filtro; en las pruebas, **16 de 21 resultados únicos tenían `oculto = 1`**.
