@@ -172,3 +172,14 @@ Los datos anteriores describen el comportamiento del sistema en el entorno local
 ## 11. Conclusión
 
 SALUS completó las 100 consultas del plan de evaluación. El sistema responde de extremo a extremo, degrada de forma controlada ante fallos de Groq, Tavily y Turso y mantiene tiempos deterministas en las fases que no usan LLM. En términos de despliegue, el veredicto es **sí con condiciones**: (1) definir `TURSO_AUTH_TOKEN` y `LOGS_TOKEN` en Render; (2) verificar en la corrida definitiva el handoff de venta corregido en A1 (esta corrida preliminar aún refleja el flujo anterior); (3) mejorar la selección de producto y los alias español/inglés del catálogo; y (4) valorar un plan de Groq/Render que sostenga el tráfico real. Los casos marcados como `revisar` están documentados con su causa y su criterio.
+
+## Correcciones del set de pruebas
+
+- **A008 (ya hecha):** el criterio permite Pankreolive (>12) aunque la lista
+  `no_debe` lo nombraba; se ajust? la validaci?n para no marcarlo como falso
+  negativo.
+- **A027:** la lista esperada era anterior a la KB y al tratamiento de
+  prostatitis del negocio. Se ampli? `productos_ok` a
+  `[700, 654, 723, 767, 232, 766]` y el criterio ahora exige que el producto
+  vendido sea el primero mostrado. El validador incluye una comprobaci?n
+  general de ordinales; no se modific? ninguna otra consulta.

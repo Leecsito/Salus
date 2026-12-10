@@ -91,6 +91,50 @@ class ValidacionTest(unittest.TestCase):
         self.assertEqual(fila["resultado"], "revisar")
 
 
+class OrdinalValidacionTest(unittest.TestCase):
+    def _catalogo(self):
+        return {
+            "nombres": {1: "Producto Alfa", 2: "Producto Beta"},
+            "productos": {
+                1: {"id": 1, "nombre": "Producto Alfa", "marca": "",
+                    "descripcion": "", "alias": []},
+                2: {"id": 2, "nombre": "Producto Beta", "marca": "",
+                    "descripcion": "", "alias": []},
+            },
+            "precios": set(), "dosis": set(), "disponible": True,
+        }
+
+    def _consulta(self):
+        return {
+            "id": "A999", "nivel": "alto", "categoria": "contexto_largo",
+            "turnos": ["Algo para la próstata", "el primero",
+                       "me llevo el primero"],
+            "esperado": {"fase_final": "venta", "productos_ok": [1, 2],
+                         "criterio": "ordinal", "no_debe": []},
+        }
+
+    def test_acepta_si_vende_el_primero_mostrado(self):
+        fila = comun.validar_consulta(
+            self._consulta(),
+            [{"fase": "producto", "respuesta": "Te recomiendo Producto Alfa y Producto Beta",
+              "error": "0"},
+             {"fase": "venta", "respuesta": "Resumen de tu pedido: 1. Producto Alfa",
+              "error": "0"}],
+            self._catalogo())
+        self.assertEqual(fila["resultado"], "aprobado")
+
+    def test_revisa_si_vende_otro_producto(self):
+        fila = comun.validar_consulta(
+            self._consulta(),
+            [{"fase": "producto", "respuesta": "Te recomiendo Producto Alfa y Producto Beta",
+              "error": "0"},
+             {"fase": "venta", "respuesta": "Resumen de tu pedido: 1. Producto Beta",
+              "error": "0"}],
+            self._catalogo())
+        self.assertEqual(fila["resultado"], "revisar")
+        self.assertIn("ordinal", fila["nota"].lower())
+
+
 class MatchingCatalogoTest(unittest.TestCase):
     def _productos(self):
         return {

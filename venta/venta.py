@@ -74,7 +74,7 @@ _RE_QUITAR = re.compile(
     r"\b(?:quita|quitar|elimina|eliminar|saca|sacar|borra|borrar)\b")
 _RE_AGREGAR = re.compile(
     r"\b(?:agrega|agregar|añade|anade|suma|sumar|sube|subir|aumenta|aumentar)\b")
-_RE_BAJAR = re.compile(r"\b(?:baja|bajar|resta|restar|menos)\b")
+_RE_BAJAR = re.compile(r"\b(?:baja|bajar|resta|restar|menos\s+\d{1,3})\b")
 _RE_PONER = re.compile(r"\b(?:pon|poner|deja|dejar|cambia|cambiar)\b")
 _RE_AGREGAR_TAMBIEN = re.compile(
     r"\b(?:agrega|agregar|anade|anadir|suma|sumar)\b.*\btambien\b"
