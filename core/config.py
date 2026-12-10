@@ -101,6 +101,15 @@ LOGS_TOKEN: str = os.environ.get("LOGS_TOKEN", "")
 # tolerancia a fallos para apuntar a un mock local; vacío = API oficial.
 GROQ_BASE_URL: str = os.environ.get("GROQ_BASE_URL", "")
 
+# ── Base de conocimiento de condiciones (KB) ────────────────────────────────
+# Búsqueda por alias → condición → productos. Se puede apagar para comparar con
+# la búsqueda anterior por ficha (KB_BUSQUEDA=0).
+KB_BUSQUEDA: bool = _leer_bool("KB_BUSQUEDA", True)
+# El chat puede recomendar productos ocultos de la tienda (decisión de negocio
+# documentada en producto/database.py). Con KB_INCLUIR_OCULTOS=0 se excluyen,
+# por si el negocio decide que la KB solo ofrezca productos visibles.
+KB_INCLUIR_OCULTOS: bool = _leer_bool("KB_INCLUIR_OCULTOS", True)
+
 # ── Flask ─────────────────────────────────────────────────────────────────────
 # Sin default inseguro: es obligatoria (ver validar_config).
 SECRET_KEY: str = os.environ.get("SECRET_KEY", "")
