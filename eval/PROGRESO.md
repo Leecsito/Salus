@@ -121,8 +121,13 @@ Se completaron **100/100** consultas y **0** eventos de espera por cuota (`event
 - `eval/revision_manual.py` define el veredicto y la justificación de M003, M020, M021 y A026; `consultas.csv` incluye la columna `revision_manual`.
 - `eval/analisis.py` reporta tasa automática y tasa con revisión manual (también en `resumen.json` y `tablas.xlsx`).
 
+### Ranking por necesidad (prioridad de frase original)
+- `buscar_por_necesidad` prioriza: (1) término original en `nombre_producto`; (2) frase original completa en `para_que_sirve`/`descripcion`; (3) sinónimos expandidos, solo para completar; (4) stock y nombre. Las frases de varias palabras se buscan como frase.
+- Comparación regenerada con las 5 necesidades originales + `gastritis` y `próstata`: **A-Úrico vuelve al primer puesto** y **Prostageron vuelve al top 3** (primero en retención de líquidos y segundo en próstata). Ver `eval/COMPARACION_BUSQUEDA.md`.
+- Test de prioridad en `tests/test_busqueda_necesidad.py`.
+
 ### Estado
-- **Suite: 195 tests OK.**
+- **Suite: 196 tests OK.**
 - `--revalidar` de referencia: **83/100 automática**, **87/100 con revisión manual**.
 - No se modificaron `consultas_100.json` (salvo el cambio A008 ya aprobado y commiteado) ni `productos_ok`.
 - **Pendiente la Parte B:** corrida definitiva con código congelado.

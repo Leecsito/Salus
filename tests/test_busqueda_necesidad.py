@@ -56,6 +56,15 @@ class BusquedaNecesidadSQLiteTest(unittest.TestCase):
                   "renal y vías urinarias"),
             _fila("Omega 3 2400mg", "Only Natural",
                   "Omega 3 para corazón, mente y vista.", "vista"),
+            _fila("Prostageron 60 Cápsulas", "Farmacéutica",
+                  "Ayuda en las molestias de la próstata y reduce la "
+                  "retención de líquidos.", "próstata"),
+            _fila("Antigas 40 Tabletas", "Farmacéutica",
+                  "Alivia los gases, la hinchazón y la indigestión.",
+                  "digestión"),
+            _fila("A-Úrico 40 Tabletas", "Farmacéutica",
+                  "Ayuda a controlar niveles elevados de ácido úrico y la gota.",
+                  "ácido úrico"),
         ]
         self.conn.executemany(
             "INSERT INTO productos VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", filas)
@@ -87,6 +96,14 @@ class BusquedaNecesidadSQLiteTest(unittest.TestCase):
         self.assertIn("Digestyc 30 Sobres", self._necesidad("estreñimiento"))
         self.assertIn("Vistamax 545mg", self._necesidad("ojos cansados"))
         self.assertIn("Chanca Piedra 500mg", self._necesidad("ácido úrico"))
+
+    def test_frase_original_antes_que_sinonimos(self):
+        retencion = self._necesidad("retención de líquidos")
+        self.assertLess(retencion.index("Prostageron 60 Cápsulas"),
+                        retencion.index("Antigas 40 Tabletas"))
+        acido = self._necesidad("ácido úrico")
+        self.assertLess(acido.index("A-Úrico 40 Tabletas"),
+                        acido.index("Chanca Piedra 500mg"))
 
 
 if __name__ == "__main__":

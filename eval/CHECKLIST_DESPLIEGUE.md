@@ -4,7 +4,7 @@
 
 | # | Punto | Estado | Evidencia / observación |
 |---|-------|--------|--------------------------|
-| 1 | Tests en verde | ✅ | `python -m unittest discover -s tests -p "test_*.py"`: 195 tests OK (155 de línea base + 40 nuevos de salud, token de logs, simulación, validación del arnés, búsqueda por necesidad, seguridad del vendedor, venta y degradación de producto). |
+| 1 | Tests en verde | ✅ | `python -m unittest discover -s tests -p "test_*.py"`: 196 tests OK (155 de línea base + 41 nuevos de salud, token de logs, simulación, validación del arnés, búsqueda por necesidad, seguridad del vendedor, venta y degradación de producto). |
 | 2 | Variables obligatorias | ✅ | `core/config.validar_config()` se ejecuta al importar `app.py` y aborta con detalle si falta `GROQ_API_KEYS`, `TURSO_URL`, `TURSO_TOKEN` o `SECRET_KEY`. |
 | 3 | `SECRET_KEY` presente | ✅ | Obligatoria, sin valor por defecto; `app.secret_key = SECRET_KEY`. En `.env` local está definida; en Render debe existir (no se sube al repo). |
 | 4 | Cookies seguras | ✅ | `SESSION_COOKIE_HTTPONLY=True`, `SESSION_COOKIE_SAMESITE="Lax"` y `SESSION_COOKIE_SECURE` activado cuando existe `RENDER`. |

@@ -1,6 +1,6 @@
 # Comparación de ranking por necesidad
 
-Necesidades que **no** están en `eval/consultas_100.json`. El ranking se ejecutó contra el catálogo real (solo `SELECT`).
+Cinco necesidades que **no** están en `eval/consultas_100.json` y dos de control (`gastritis` y `próstata`). El ranking se ejecutó contra el catálogo real (solo `SELECT`).
 
 ## algo para la ansiedad
 
@@ -34,12 +34,12 @@ Necesidad normalizada: `retención de líquidos`.
 
 | Antes | Después |
 |---|---|
-| Prostageron 60 Cápsulas — Ayuda en las molestias de la próstata y de las vías urinarias, y reduce la retención de lí | Antigas 40 Tabletas — Alivia los gases, la hinchazón y las molestias por indigestión. |
+| Prostageron 60 Cápsulas — Ayuda en las molestias de la próstata y de las vías urinarias, y reduce la retención de lí | Prostageron 60 Cápsulas — Ayuda en las molestias de la próstata y de las vías urinarias, y reduce la retención de lí |
+| — | Antigas 40 Tabletas — Alivia los gases, la hinchazón y las molestias por indigestión. |
 | — | Traumaliv Aceite 60 ml — Aliviar dolores musculares, articulares e hinchazones. |
 | — | Venoflash Crema 230 g — Tratamiento natural para mejorar la circulación, reducir la hinchazón y aliviar la sensaci |
 | — | Rowatinex Cápsulas — Eliminación de cálculos renales, alivio de cólicos nefríticos y tratamiento de la litiasis |
 | — | Pankreolive 170mg — Ayuda a digerir mejor los alimentos, sobre todo las grasas, elimina los gases y alivia la  |
-| — | Prostageron 60 Cápsulas — Ayuda en las molestias de la próstata y de las vías urinarias, y reduce la retención de lí |
 
 ## para el ácido úrico
 
@@ -47,12 +47,12 @@ Necesidad normalizada: `ácido úrico`.
 
 | Antes | Después |
 |---|---|
-| A-Úrico 40 Tabletas — Ayuda a controlar niveles elevados de ácido úrico, previene la gota, actúa como diurético  | Chanca Piedra HIERBA — Tratamiento de cálculos renales, gota y ciertos problemas hepáticos. También se utiliza pa |
+| A-Úrico 40 Tabletas — Ayuda a controlar niveles elevados de ácido úrico, previene la gota, actúa como diurético  | A-Úrico 40 Tabletas — Ayuda a controlar niveles elevados de ácido úrico, previene la gota, actúa como diurético  |
+| — | Chanca Piedra HIERBA — Tratamiento de cálculos renales, gota y ciertos problemas hepáticos. También se utiliza pa |
 | — | Chanca Piedra 500 mg 100+20 Cápsulas — Ayuda a desinflamar las vías urinarias y se usa tradicionalmente para prevenir y eliminar  |
 | — | Citrato de Potasio 100 Cápsulas — Aporta potasio y citrato: ayuda a prevenir la formación de cálculos en los riñones y a rep |
 | — | Chancapiedra 500 Mg Tab X 120 — Coadyuvante en el tratamiento de expulsión de cálculos y/o cristales renales y biliares. E |
 | — | Rowatinex Cápsulas — Eliminación de cálculos renales, alivio de cólicos nefríticos y tratamiento de la litiasis |
-| — | A-Úrico 40 Tabletas — Ayuda a controlar niveles elevados de ácido úrico, previene la gota, actúa como diurético  |
 
 ## para la tos
 
@@ -60,10 +60,31 @@ Necesidad normalizada: `tos`.
 
 | Antes | Después |
 |---|---|
-| Benzogarden 80 g — Tratamiento del acné, barros, espinillas, puntos negros, manchas y otras afecciones cutáne | Beby Tos Jarabe De Propóleo 120 Ml — Coadyuvante en el tratamiento de infecciones del sistema respiratorio: tos, bronquios, ami |
-| Extreme Plus SX — Actúa como coadyuvante frente a los síntomas del estrés, la oxidación y la falta de energí | Honey Gold — Endulzante natural, cuidado de la garganta, alivio de la tos, apoyo digestivo y fuente de  |
-| Colágeno Hidrolizado 500 g Lila Sabor a Vainilla — El colágeno forma parte de la estructura de la piel y las articulaciones; su consumo se as | Amebamac Forte Jarabe 120 ml — Acompaña el bienestar respiratorio y la garganta. |
-| Strestop Gotas 60 ml — Para adultos y niños mayores de 12 años, combina hierba de San Juan (hipérico) y raíz de v | Bronquiosan Infantil Fresa 110 ml Jarabe — Acompaña el bienestar respiratorio y la garganta. |
-| Colágeno Hidrolizado Piel Uñas Cabello 500 g Rosado — El colágeno forma parte de la estructura de la piel y las articulaciones; su consumo se as | Bronquiosan Infantil Naranja 110 ml Jarabe — Acompaña el bienestar respiratorio y la garganta. |
-| Piperazina Garden 120 ml — Ayuda en la eliminación de parásitos intestinales y mantiene un sistema digestivo saludabl | Bronquiosan Infantil Uva 110 ml Jarabe — Acompaña el bienestar respiratorio y la garganta. |
+| Benzogarden 80 g — Tratamiento del acné, barros, espinillas, puntos negros, manchas y otras afecciones cutáne | Tos Bronquios y Asma 500 ml Jarabe — Acompaña el bienestar respiratorio y la garganta. |
+| Extreme Plus SX — Actúa como coadyuvante frente a los síntomas del estrés, la oxidación y la falta de energí | Beby Tos Jarabe De Propóleo 120 Ml — Coadyuvante en el tratamiento de infecciones del sistema respiratorio: tos, bronquios, ami |
+| Colágeno Hidrolizado 500 g Lila Sabor a Vainilla — El colágeno forma parte de la estructura de la piel y las articulaciones; su consumo se as | Eucamiel 240 ml Grande — Aliviar la tos y despejar las vías respiratorias. |
+| Strestop Gotas 60 ml — Para adultos y niños mayores de 12 años, combina hierba de San Juan (hipérico) y raíz de v | Phytonotox Plus Jarabe 120 ml — Ayuda a fluidificar y expulsar la flema en casos de tos, bronquitis o resfriados. |
+| Colágeno Hidrolizado Piel Uñas Cabello 500 g Rosado — El colágeno forma parte de la estructura de la piel y las articulaciones; su consumo se as | Alcanfor En Tabletas — Alivio de la tos, congestión nasal, dolores musculares, golpes y reumatismo. Actúa como de |
+| Piperazina Garden 120 ml — Ayuda en la eliminación de parásitos intestinales y mantiene un sistema digestivo saludabl | Honey Gold — Endulzante natural, cuidado de la garganta, alivio de la tos, apoyo digestivo y fuente de  |
+
+## algo para la gastritis
+
+Necesidad normalizada: `gastritis`.
+
+| Antes | Después |
+|---|---|
+| Linaza Noni + Stevia Y Pitahaya Polvo 300g — Previene el estreñimiento, mejora las defensas, reduce medidas corporales, previene gastri | Linaza Noni + Stevia Y Pitahaya Polvo 300g — Previene el estreñimiento, mejora las defensas, reduce medidas corporales, previene gastri |
+
+## algo para la próstata
+
+Necesidad normalizada: `próstata`.
+
+| Antes | Después |
+|---|---|
+| Prostazeus Duo 500 mg 50 Cápsulas — Ayuda a desinflamar las vías urinarias y apoya el buen funcionamiento de la próstata: meno | Prosta Macho 500 mg 50 Cápsulas — Ayuda en la disfunción eréctil, la eyaculación precoz y la falta de vigor sexual, y cuida  |
+| Ural-Bph 30 Cápsulas Vasu — Alivia los síntomas urinarios del crecimiento benigno de la próstata: ganas frecuentes de  | Prostageron 60 Cápsulas — Ayuda en las molestias de la próstata y de las vías urinarias, y reduce la retención de lí |
+| Prostageron 60 Cápsulas — Ayuda en las molestias de la próstata y de las vías urinarias, y reduce la retención de lí | Prostazeus Duo 500 mg 50 Cápsulas — Ayuda a desinflamar las vías urinarias y apoya el buen funcionamiento de la próstata: meno |
+| Prosta Macho 500 mg 50 Cápsulas — Ayuda en la disfunción eréctil, la eyaculación precoz y la falta de vigor sexual, y cuida  | Saw Palmetto Only 60 Cápsulas 1000 mg — Ayuda a mantener la salud de la próstata y el sistema urinario. |
+| Saw Palmetto Only 60 Cápsulas 1000 mg — Ayuda a mantener la salud de la próstata y el sistema urinario. | Ural-Bph 30 Cápsulas Vasu — Alivia los síntomas urinarios del crecimiento benigno de la próstata: ganas frecuentes de  |
+| Prosta Kanchis 50 Cápsulas — Apoya la salud prostática, ayuda a aliviar afecciones inflamatorias de la próstata (prosta | Prosta Kanchis 50 Cápsulas — Apoya la salud prostática, ayuda a aliviar afecciones inflamatorias de la próstata (prosta |
 

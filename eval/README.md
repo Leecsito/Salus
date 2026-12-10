@@ -90,6 +90,10 @@ necesidad está en `eval/COMPARACION_BUSQUEDA.md`.
 - **Revisión manual:** `consultas.csv` incluye `revision_manual` con el veredicto
   y la justificación de los falsos negativos; `eval/analisis.py` reporta la tasa
   automática y la manual. El detalle está en `eval/REVISION_CASOS.md`.
+- **Búsqueda por necesidad:** `core/necesidades.py` expande sinónimos y
+  `buscar_por_necesidad` prioriza la frase original (nombre > ficha > sinónimos >
+  stock/nombre); las frases de varias palabras se buscan como frase. La
+  comparación está en `eval/COMPARACION_BUSQUEDA.md`.
 - **`--revalidar`:** recalcula `consultas.csv` sin llamar a SALUS; usa
   `turnos_full.jsonl` cuando existe y conserva la validación previa de filas
   antiguas truncadas a 500 caracteres.

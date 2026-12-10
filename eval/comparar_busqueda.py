@@ -25,6 +25,8 @@ NECESIDADES = [
     ("para la retención de líquidos", "retención de líquidos"),
     ("para el ácido úrico", "ácido úrico"),
     ("para la tos", "tos"),
+    ("algo para la gastritis", "gastritis"),
+    ("algo para la próstata", "próstata"),
 ]
 
 
@@ -58,8 +60,9 @@ def _linea(producto: dict) -> str:
 
 async def main() -> None:
     print("# Comparación de ranking por necesidad\n")
-    print("Necesidades que **no** están en `eval/consultas_100.json`. "
-          "El ranking se ejecutó contra el catálogo real (solo `SELECT`).\n")
+    print("Cinco necesidades que **no** están en `eval/consultas_100.json` "
+          "y dos de control (`gastritis` y `próstata`). El ranking se ejecutó "
+          "contra el catálogo real (solo `SELECT`).\n")
     for conversacion, necesidad in NECESIDADES:
         antes = await _antes(necesidad)
         despues = await database.buscar_por_necesidad(necesidad)

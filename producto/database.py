@@ -262,9 +262,10 @@ async def buscar_por_necesidad(necesidad: str, excluir: list | None = None,
     """
     Busca productos por la necesidad del cliente en `para_que_sirve` y
     `descripcion` (normalizados sin tildes), expandiendo la necesidad con el
-    diccionario general de sinónimos de `core.necesidades`. Ordena por
-    coincidencia en la ficha (para_que_sirve > descripción, número de
-    sinónimos), stock y nombre, y excluye los nombres ya ofrecidos.
+    diccionario general de sinónimos de `core.necesidades`. Prioridad:
+    1) término original en el nombre; 2) frase original completa en
+    `para_que_sirve`/`descripcion`; 3) sinónimos (solo para completar);
+    4) stock y nombre. Las frases de varias palabras se buscan como frase.
     """
     necesidad_n = _sin_acentos(necesidad)
     if not necesidad_n:
@@ -272,6 +273,7 @@ async def buscar_por_necesidad(necesidad: str, excluir: list | None = None,
     variantes = [v for v in expandir_necesidad(necesidad_n) if v]
     if necesidad_n not in variantes:
         variantes.insert(0, necesidad_n)
+    sinonimos = [v for v in variantes if v != necesidad_n]
     condiciones = " OR ".join(
         f"({_PARA_QUE_SIRVE_N} LIKE ? OR {_DESCRIPCION_N} LIKE ?)"
         for _ in variantes)
@@ -295,36 +297,45 @@ async def buscar_por_necesidad(necesidad: str, excluir: list | None = None,
         sql, parametros + parametros_presentacion + parametros_prueba
         + [LIMITE_PRODUCTOS * 10])
 
-    def _coincide(texto: str, variante: str) -> bool:
-        texto = _sin_acentos(texto or "")
-        if len(variante) <= 4:
-            return re.search(rf"\b{re.escape(variante)}\b", texto) is not None
-        return variante in texto
-
-    def _hits(texto: str) -> int:
+    def _frase_en(texto: str, frase: str) -> bool:
+        """Coincidencia de la frase completa; palabras cortas con límite."""
         texto = _sin_acentos(texto or "")
         if necesidad_n == "estres":
             texto = texto.replace("estres oxidativo", "")
-        return sum(1 for variante in variantes if _coincide(texto, variante))
+        if not frase:
+            return False
+        if len(frase.split()) > 1:
+            return frase in texto
+        if len(frase) <= 4:
+            return re.search(rf"\b{re.escape(frase)}\b", texto) is not None
+        return frase in texto
 
     def _clave(producto: dict):
-        para = producto.get("para_que_sirve") or ""
-        descripcion = producto.get("descripcion") or ""
-        hits_para, hits_desc = _hits(para), _hits(descripcion)
-        return (
-            0 if hits_para else 1 if hits_desc else 2,
-            -hits_para,
-            -hits_desc,
-            not bool(producto.get("disponible")),
-            _sin_acentos(producto.get("nombre") or ""),
-        )
+        nombre = _sin_acentos(producto.get("nombre") or "")
+        para = _sin_acentos(producto.get("para_que_sirve") or "")
+        descripcion = _sin_acentos(producto.get("descripcion") or "")
+        # 1. Término original en el nombre del producto.
+        if _frase_en(nombre, necesidad_n):
+            return (0, 0, 0, 0, not bool(producto.get("disponible")), nombre)
+        # 2. Frase original completa en para_que_sirve o descripción.
+        if _frase_en(para, necesidad_n):
+            return (1, 0, 0, 0, not bool(producto.get("disponible")), nombre)
+        if _frase_en(descripcion, necesidad_n):
+            return (1, 1, 0, 0, not bool(producto.get("disponible")), nombre)
+        # 3. Sinónimos expandidos: solo completan, nunca superan a 1 o 2.
+        sinonimos_para = sum(1 for v in sinonimos if _frase_en(para, v))
+        sinonimos_desc = sum(1 for v in sinonimos if _frase_en(descripcion, v))
+        if sinonimos_para or sinonimos_desc:
+            return (2, 0 if sinonimos_para else 1, -sinonimos_para,
+                    -sinonimos_desc, not bool(producto.get("disponible")), nombre)
+        return (3, 0, 0, 0, not bool(producto.get("disponible")), nombre)
 
     filtrados = []
     for producto in filas:
         if (producto.get("nombre") or "").strip().lower() in excluidos:
             continue
         clave = _clave(producto)
-        if clave[0] < 2:  # solo coincidencias reales, no subcadenas genéricas
+        if clave[0] < 3:  # solo coincidencias de frase/sinónimo, no subcadenas
             filtrados.append((clave, producto))
     logger.info("Turso | necesidad=%r expandida a %s | %d fila(s)",
                 recortar(necesidad_n, 80), variantes[:6], len(filtrados))
