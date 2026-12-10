@@ -820,28 +820,34 @@ async def _transaccion(db, sentencias):
         raise RuntimeError(f"Pipeline con error: {json.dumps(errores[:2], ensure_ascii=False)[:1000]}")
 
 
-def _escribir_csv(relaciones, condiciones, productos) -> Path:
+def _escribir_csv(relaciones, condiciones, productos, visibles=None) -> Path:
     DESCARGAS.mkdir(parents=True, exist_ok=True)
     destino = DESCARGAS / "kb_revision.csv"
     campos = ["producto_id", "producto", "condicion", "tipo", "rol", "fuente",
-              "verificado", "frase"]
+              "verificado", "frase", "revisar"]
+    visibles = visibles or {}
     with open(destino, "w", newline="", encoding="utf-8-sig") as archivo:
         escritor = csv.DictWriter(archivo, fieldnames=campos)
         escritor.writeheader()
-        for relacion in sorted(
-                relaciones.values(),
-                key=lambda r: (r["producto_id"], condiciones[r["clave"]]["nombre"])):
+        filas = []
+        for relacion in relaciones.values():
             condicion = condiciones[relacion["clave"]]
-            escritor.writerow({
-                "producto_id": relacion["producto_id"],
-                "producto": (productos.get(relacion["producto_id"]) or {}).get("nombre", ""),
+            producto_id = relacion["producto_id"]
+            revisar = ("SI" if relacion["fuente"] in ("ficha", "tratamiento_previo")
+                       and visibles.get(int(producto_id), True) else "")
+            filas.append({
+                "producto_id": producto_id,
+                "producto": (productos.get(producto_id) or {}).get("nombre", ""),
                 "condicion": condicion["nombre"],
                 "tipo": condicion["tipo"],
                 "rol": relacion["rol"],
                 "fuente": relacion["fuente"],
                 "verificado": relacion["verificado"],
                 "frase": relacion["nota"],
+                "revisar": revisar,
             })
+        filas.sort(key=lambda f: (f["producto"].lower(), f["condicion"].lower()))
+        escritor.writerows(filas)
     return destino
 
 
@@ -950,7 +956,9 @@ async def main():
                   f"({relacion['rol']}, {relacion['fuente']}, "
                   f"verificado={relacion['verificado']})")
 
-        csv_path = _escribir_csv(relaciones, condiciones, productos)
+        visibles = {int(f[0]): not int(f[4] or 0)
+                    for f in fuentes["productos"]}
+        csv_path = _escribir_csv(relaciones, condiciones, productos, visibles)
         print(f"Revisión exportada: {csv_path}")
 
         if not args.aplicar:
