@@ -22,8 +22,6 @@ from producto.database import _COLUMNAS, _fila_a_dict
 
 logger = logging.getLogger("salus.kb")
 
-_MARCADORES = ", ".join("?" for _ in range(0)) or ""
-
 
 async def _consultar(sql: str, parametros: list) -> list:
     """Ejecuta una consulta contra Turso y devuelve filas crudas."""

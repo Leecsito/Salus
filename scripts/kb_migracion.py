@@ -28,7 +28,6 @@ import json
 import os
 import re
 import sys
-import unicodedata
 from datetime import datetime
 from pathlib import Path
 
