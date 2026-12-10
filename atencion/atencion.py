@@ -77,6 +77,21 @@ Salida ESTRICTA en formato JSON:
 MENSAJE_PRODUCTO_FALLIDO = ("No pude consultar el catálogo en este momento. "
                             "¿Quieres intentar de nuevo?")
 
+# Fórmulas en las que el cliente pide explícitamente un producto, aunque la KB
+# también reconozca la condición. En ese caso manda el flujo de producto.
+_SOLICITUD_PRODUCTO = (
+    "algo para", "que tienen para", "que hay para", "tienen algo para",
+    "tienen para", "necesito algo para", "busco algo para",
+    "me recomiendan para", "me recomiendas para", "recomiendame algo para",
+    "quisiera algo para", "quiero algo para", "dame algo para",
+    "venden algo para",
+)
+
+
+def _pide_producto_explicito(mensaje: str) -> bool:
+    plano = normalizar(mensaje)
+    return any(frase in plano for frase in _SOLICITUD_PRODUCTO)
+
 
 def _handoff_producto(mensaje_usuario: str, historial: list):
     """Pasa a producto y devuelve SOLO su respuesta, nunca la frase de atención."""
@@ -122,6 +137,13 @@ def responder(mensaje_usuario: str, historial: list):
         logger.info("Atención | pidió tratamiento → historial clínico | user=%r",
                     recortar(mensaje_usuario))
         return TRANSICION_HISTORIAL, "historial", []
+
+    # Pedido explícito de producto ("algo para", "tienen algo para"): manda el
+    # flujo de producto aunque la KB reconozca la condición.
+    if _pide_producto_explicito(mensaje_usuario):
+        logger.info("Atención | pedido explícito de producto → handoff a producto | user=%r",
+                    recortar(mensaje_usuario))
+        return _handoff_producto(mensaje_usuario, historial)
 
     # Fase 6: si el mensaje nombra un síntoma/estado/objetivo y la KB tiene
     # productos, se muestran hasta 3 y se ofrece el tratamiento por historial.

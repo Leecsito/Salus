@@ -260,6 +260,18 @@ class FlujoKbTest(unittest.TestCase):
         self.assertIn("historial", respuesta.lower())
         self.assertNotIn("qué te gustaría", respuesta.lower())
 
+    def test_atencion_pedido_explicito_sigue_en_producto(self):
+        producto_mock = ("producto de prueba", "producto", [])
+        with patch.object(atencion.comp_kb, "KB_BUSQUEDA", True), \
+             patch.object(atencion.comp_kb, "buscar_por_kb",
+                          side_effect=AssertionError("no debe buscar en KB")), \
+             patch.object(atencion, "responder_producto",
+                          return_value=producto_mock) as responder:
+            respuesta, fase, _ = atencion.responder(
+                "algo para la gastritis", [])
+        self.assertEqual((respuesta, fase), producto_mock[:2])
+        self.assertEqual(responder.call_count, 1)
+
     def test_atencion_tratamiento_va_a_historial(self):
         with patch.object(atencion.comp_kb, "buscar_por_kb",
                           side_effect=AssertionError("no debe buscar")), \
