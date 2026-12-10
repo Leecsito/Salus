@@ -70,6 +70,9 @@ noche en `eval/PROGRESO.md`.
   (fase saludo) y no se contabiliza.
 - **Pausa entre turnos con LLM** (`EVAL_PAUSA_S`, 15 s) para no agotar el TPD de
   Groq. Los turnos deterministas (historial, tratamiento y carrito) no esperan.
+- **Límite de `/api/chat`:** la instancia local de evaluación sube el límite a
+  1000/min y 10000/día con `EVAL_LIMITE_CHAT`, para que el 429 del limitador no
+  se confunda con el 429 de Groq. Producción mantiene 30/min y 500/día.
 - **Cuota:** si aparece `MENSAJE_SIN_CUOTA` o un 429 por TPD, el simulador
   registra el evento, espera 10 min y reintenta hasta 6 h. Es reanudable: al
   reiniciar descarta las consultas incompletas y salta las completas.

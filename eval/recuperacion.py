@@ -31,7 +31,7 @@ if str(RAIZ) not in sys.path:
 
 from eval.comun import (  # noqa: E402
     DIR_RESULTADOS, HOST, agregar_fila, asegurar_dirs, detener_servidor,
-    esperar_servidor, lanzar_servidor, normalizar, peticion_chat,
+    escribir_csv, esperar_servidor, lanzar_servidor, normalizar, peticion_chat,
 )
 from eval.mock_groq import detener_mock, iniciar_mock  # noqa: E402
 

@@ -294,12 +294,27 @@ class GuardaFlujoTest(unittest.TestCase):
         with app.test_request_context("/"):
             session[historial.CLAVE_SESION] = _estado_completo()
             with patch.dict(flujo.FASES, {
-                    "historial": lambda mensaje, hist: ("Listo", "tratamiento", [])}):
+                    "historial": lambda mensaje, hist: ("Listo", "tratamiento", []),
+                    "tratamiento": lambda mensaje, hist: ("PLAN", "tratamiento", [])}):
                 respuesta, fase, historial_conv = flujo.despachar(
                     "historial", "listo", [])
 
         self.assertEqual(fase, "tratamiento")
-        self.assertEqual(respuesta, "Listo")
+        self.assertEqual(respuesta, "PLAN")
+
+    def test_handoff_presenta_el_plan_en_el_mismo_turno(self):
+        app = _app()
+        with app.test_request_context("/"):
+            session[historial.CLAVE_SESION] = _estado_completo()
+            with patch.dict(flujo.FASES, {
+                    "historial": lambda mensaje, hist: ("Listo", "tratamiento", []),
+                    "tratamiento": lambda mensaje, hist: ("PLAN", "tratamiento", [])}):
+                respuesta, fase, historial_conv = flujo.despachar(
+                    "historial", "listo", [])
+
+        self.assertEqual(fase, "tratamiento")
+        self.assertEqual(respuesta, "PLAN")
+        self.assertEqual(historial_conv, [])
 
 
 if __name__ == "__main__":

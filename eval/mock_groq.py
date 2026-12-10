@@ -12,6 +12,7 @@ Modos:
 from __future__ import annotations
 
 import json
+import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -27,20 +28,41 @@ _JSON_BASE = {
 }
 
 
+_CLAVES = {
+    "biogastrin": "Biogastrin Jarabe",
+    "colageno": "Colageno",
+    "colágeno": "Colageno",
+    "omega": "Omega 3 2400 mg 100 Soft",
+}
+
+
+def _buscar_termino(texto: str) -> str:
+    minusculas = (texto or "").lower()
+    for clave, termino in _CLAVES.items():
+        if clave in minusculas:
+            return termino
+    return ""
+
+
 def _termino(mensajes: list) -> str:
-    """Término sintético a partir del último mensaje del cliente."""
-    texto = ""
+    """Término sintético a partir del mensaje o del prompt del vendedor."""
     for mensaje in reversed(mensajes or []):
         if mensaje.get("role") == "user":
-            texto = (mensaje.get("content") or "").lower()
-            break
-    for clave in ("biogastrin", "colageno", "colágeno", "omega"):
-        if clave in texto:
-            return {"biogastrin": "Biogastrin Jarabe",
-                    "colageno": "Colageno",
-                    "colágeno": "Colageno",
-                    "omega": "Omega 3 2400 mg 100 Soft"}[clave]
-    return "producto"
+            termino = _buscar_termino(mensaje.get("content"))
+            if termino:
+                return termino
+    texto = " ".join(str(m.get("content") or "") for m in (mensajes or []))
+    coincidencia = re.search(r'Producto buscado:\s*"([^"]+)"', texto)
+    if coincidencia:
+        termino = _buscar_termino(coincidencia.group(1))
+        if termino:
+            return termino
+    coincidencia = re.search(r'El cliente acaba de decir:\s*"([^"]+)"', texto)
+    if coincidencia:
+        termino = _buscar_termino(coincidencia.group(1))
+        if termino:
+            return termino
+    return _buscar_termino(texto) or "producto"
 
 
 

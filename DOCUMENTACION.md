@@ -213,7 +213,7 @@ El estado de la conversación vive en la **sesión de Flask**, lo que permite qu
 | `venta` | falla la escritura | `venta` | no muestra PIN; conserva carrito y pide “reintentar” |
 | `historial` | petición de consulta/expediente | `historial` | modo `consulta`: muestra el resumen de la sesión; no cambia de fase |
 | `historial` | falta un campo del intake | `historial` | modo `recopilacion`: guarda lo respondido y pregunta el siguiente campo; si es un mínimo, repite la pregunta |
-| `historial` | siete campos recorridos y mínimos completos (o el cliente pide continuar con los mínimos cubiertos) | `tratamiento` | guarda `completado=True`; devuelve la transición; `historial=[]` |
+| `historial` | siete campos recorridos y mínimos completos (o el cliente pide continuar con los mínimos cubiertos) | `tratamiento` | guarda `completado=True`; `flujo.py` hace handoff y presenta el plan en el mismo turno; `historial=[]` |
 | `historial` | intento de tratamiento con intake incompleto | `historial` | guarda central de `flujo.py`: responde `TRANSICION_INTAKE_INCOMPLETO` |
 | cualquiera distinto de `historial` y `tratamiento` | intento de entrar a `tratamiento` | `historial` | guarda central de `flujo.py`: bloquea la transición, responde una transición y limpia el historial |
 | `tratamiento` | `siguiente_fase == "tratamiento"` (permanecer) | `tratamiento` | la guarda no bloquea la permanencia; se devuelve el plan o la repregunta |
@@ -250,6 +250,7 @@ El estado de la conversación vive en la **sesión de Flask**, lo que permite qu
 | `SECRET_KEY` | `SECRET_KEY` | Clave de firma de la cookie de sesión. **Obligatoria**, sin default. |
 | `LOGS_TOKEN` | `LOGS_TOKEN` | Token opcional de `/api/logs` y `/api/logs/clear`. Si está vacío, el panel queda abierto (desarrollo). |
 | `EVAL_SIMULAR_PEDIDO` | `EVAL_SIMULAR_PEDIDO` | Si está activo (`1`, `true`, `sí`), `venta/database.confirmar_pedido` no escribe en Turso y devuelve un ID `NGSIM` + fecha + secuencia. Solo para la evaluación de tesis; apagado por defecto. |
+| `LIMITE_CHAT` | `EVAL_LIMITE_CHAT` | Límite de `/api/chat`; default `"30 per minute;500 per day"`. La instancia local de evaluación lo sube a `"1000 per minute;10000 per day"` para las pruebas de tolerancia. |
 | `GROQ_BASE_URL` | `GROQ_BASE_URL` | Base URL alternativa del SDK de Groq. Solo la usan las pruebas de tolerancia para apuntar a un mock local; vacío = API oficial. |
 
 - **`validar_config()`:** lanza `EnvironmentError` con el detalle de las variables faltantes. **Se invoca al importar `app.py`**: si falta alguna variable crítica, el arranque falla con un error claro en logs. Si `MODO_PRUEBA` está activo, exige que `PRUEBA_PRODUCTOS_IDS` y `PRUEBA_ENFERMEDADES_IDS` tengan al menos un ID y registra un `INFO` con el resumen: `MODO_PRUEBA activo: N productos, M enfermedades`.
@@ -323,6 +324,7 @@ El estado de la conversación vive en la **sesión de Flask**, lo que permite qu
 - **Guarda central de tratamiento:** tras responder, si se intenta **entrar** a `tratamiento` (`siguiente_fase == "tratamiento"` y la fase actual no es `tratamiento`):
   1. Si la fase actual no está en `ORIGENES_PERMITIDOS_A_TRATAMIENTO` (`("historial",)`), registra `WARNING`, bloquea la transición y devuelve `TRANSICION_A_HISTORIAL` con fase `historial` e historial vacío.
   2. Si el origen es `historial` pero `historial.intake_validado()` es falso, registra `WARNING`, bloquea la transición y devuelve `TRANSICION_INTAKE_INCOMPLETO` con fase `historial` e historial vacío.
+  3. Si el origen es `historial` y el intake es válido, hace **handoff** y ejecuta `tratamiento.responder(mensaje, [])` en el mismo turno para presentar el plan. Evita el turno muerto en el que el bot decía «ya tengo tus datos» y esperaba otro mensaje. El `TRANSICION_TRATAMIENTO` de `historial` se descarta en ese caso.
   **Permanecer** en `tratamiento` (misma fase de origen y destino) sí está permitido: la fase devuelve el plan, repreguntas o transiciones, y la guarda no debe redirigirla. La regla "todo tratamiento pasa primero por un historial con datos mínimos" queda garantizada **estructuralmente**, sin depender de que el LLM clasifique bien ni de que el componente recuerde validar.
 - **Contrato de componentes:** `responder(mensaje, historial) -> (respuesta, siguiente_fase, historial)`. Si un componente es `async`, debe documentarlo en su docstring (hoy todos son síncronos; `producto` envuelve una corrutina con `asyncio.run`).
 
@@ -572,7 +574,7 @@ LIMIT ?
   ```
   Cada campo se recorta a `MAX_CARACTERES_CAMPO = 240` y los síntomas a `MAX_SINTOMAS = 8`. La cookie completa con el historial clínico se mantiene por debajo de 4 KB (test `test_cookie_con_historial_clinico_menor_4kb`).
 - **Privacidad (LOPDP):** los datos clínicos se guardan **solo** en la sesión de Flask; nunca se escriben en Turso ni en otro almacenamiento. Las tablas `enf_sintomas`/`enf_sintoma_alias` solo se consultan con `SELECT`. Los logs no incluyen valores clínicos: solo modo, campo, si se repitió la pregunta y el número de síntomas reconocidos. La cookie está **firmada, no cifrada**: el cliente puede leer su contenido; por eso se guarda lo mínimo. `POST /api/reset` y el cambio de `VERSION_SESION` borran el estado clínico.
-- **Transición:** `TRANSICION_TRATAMIENTO` («Gracias, ya tengo tus datos mínimos…») con `siguiente_fase="tratamiento"` y `historial=[]`. Antes de devolverla, guarda `completado=True`. `historial.intake_validado()` permite a `flujo.py` comprobar la validez de forma estructural.
+- **Transición:** `TRANSICION_TRATAMIENTO` («Gracias, ya tengo tus datos mínimos…») con `siguiente_fase="tratamiento"` y `historial=[]`. Antes de devolverla, guarda `completado=True`. `historial.intake_validado()` permite a `flujo.py` comprobar la validez de forma estructural. Cuando el intake es válido, `flujo.py` hace handoff a `tratamiento.responder` y el plan se muestra en el mismo turno; el mensaje de transición solo se usa si el handoff no está registrado (p. ej. en tests aislados).
 - **Errores y degradación:** si Turso falla al reconocer síntomas, se registra un `WARNING` y se conserva el texto libre; el turno no se pierde. Si el estado de sesión no existe o es de otra versión, se crea uno nuevo. Un pedido de tratamiento con datos incompletos no cambia de fase: se sigue preguntando lo que falta.
 
 ### [Helper] `historial/sintomas.py` — Reconocimiento de síntomas
@@ -888,6 +890,7 @@ python migracion_cie10.py
 | `LOGS_BUFFER` | No | `500` | Entradas conservadas en memoria para el panel de logs. |
 | `LOGS_TOKEN` | No | `token_largo` | Si se define, `/api/logs` y `/api/logs/clear` exigen `?token=` o `X-Logs-Token`. Sin él, el panel queda abierto (desarrollo). |
 | `EVAL_SIMULAR_PEDIDO` | No | `1` | Solo evaluación: `confirmar_pedido` no escribe en Turso y devuelve `NGSIM` + fecha + secuencia. Default: desactivado. |
+| `EVAL_LIMITE_CHAT` | No | `1000 per minute;10000 per day` | Solo evaluación: sube el límite de `/api/chat` en la instancia local para que el 429 del limitador no se confunda con el 429 de Groq. En producción se omite (30/min; 500/día). |
 | `GROQ_BASE_URL` | No | `http://127.0.0.1:9000/v1` | Solo evaluación: apunta el SDK de Groq a un mock local para las pruebas de tolerancia. Vacío = API oficial. |
 
 Ejemplo de configuración del modo de prueba para **Render** (las listas son obligatorias y no pueden quedar vacías mientras `MODO_PRUEBA=1`):
@@ -1005,7 +1008,7 @@ gunicorn). Los detalles y las salidas están en `eval/README.md`.
 - **Simulación de pedidos para la evaluación:** `EVAL_SIMULAR_PEDIDO=1` hace que `venta/database.confirmar_pedido` devuelva `NGSIM<AAAAMMDD><NNNNN>` + PIN sin escribir en Turso; el resto del flujo (resumen, WhatsApp y PIN) no cambia. Apagado por defecto.
 - **Endpoint de salud:** `GET /api/health` → `{"status":"ok"}` sin Groq; `?deep=1` ejecuta `SELECT 1` contra Turso (200/503 JSON). Exento de rate limit.
 - **Panel de logs protegido:** con `LOGS_TOKEN`, `/api/logs` y `/api/logs/clear` exigen token; el frontend lo pide una vez y lo guarda en memoria.
-- **Correcciones de robustez detectadas en la evaluación:** `producto.responder` captura cualquier fallo de la búsqueda (Turso caído) y devuelve un mensaje genérico 200 en lugar de propagar un 500; `tratamiento` acepta «continuar/listo/sigamos» después de presentar el plan para pasar a venta.
+- **Correcciones de robustez detectadas en la evaluación:** `producto.responder` captura cualquier fallo de la búsqueda (Turso caído) y devuelve un mensaje genérico 200 en lugar de propagar un 500; `tratamiento` acepta «continuar/listo/sigamos» después de presentar el plan para pasar a venta; `flujo.despachar` hace handoff `historial → tratamiento` y presenta el plan en el mismo turno en que se completa el intake; `EVAL_LIMITE_CHAT` permite subir el límite de `/api/chat` solo en la instancia local de evaluación.
 
 **Pendientes:**
 

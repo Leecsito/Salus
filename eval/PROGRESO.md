@@ -2,6 +2,70 @@
 
 > Bitácora cronológica. Cada entrada: hora local (Ecuador), paso, resultado y decisiones.
 
+---
+
+# Resumen final (2026-12-10, 02:10)
+
+## ¿SALUS está listo para el despliegue?
+
+**Sí, con condiciones.**
+
+1. Definir en Render `TURSO_AUTH_TOKEN` (venta real) y `LOGS_TOKEN` (panel de logs). Sin el segundo, `/api/logs` queda abierto.
+2. **Decisión de negocio sobre la venta:** la transición a `venta` consume el siguiente mensaje para armar el carrito; una cantidad enviada en ese turno se pierde y el pedido puede no confirmarse. 4 de las 5 consultas de venta quedaron en `revisar`. Opciones: handoff a `venta` en el mismo turno (como se hizo con historial→tratamiento) o añadir el turno de resumen al guion.
+3. Revisar la selección de producto en 12 casos (B032, M003, M006, M018, M020-M022, M025, M032, M034): el bot ofrece una variante distinta a la esperada o no encuentra el producto (p. ej. «aceite de hígado de bacalao» → el catálogo está en inglés: *Cod Liver Oil*). Mejorar alias español/inglés y ranking por necesidad.
+4. La cuota gratuita de Groq alcanzó para las 100 consultas (0 esperas), pero el TPD limita el tráfico sostenido; para producción conviene plan pago o un fallback más agresivo.
+5. El plan gratuito de Render duerme la instancia; el monitor la mantiene despierta. Para usuarios reales, valorar plan pago.
+
+## Resultados clave
+
+| Métrica | Resultado |
+|---|---|
+| Latencia media de turnos con LLM | **7.01 s** global (bajo 4.57 s; medio 7.07 s; alto 8.65 s); p95 14.29 s |
+| Latencia de turnos deterministas (historial/tratamiento/carrito) | **0.12 s** de media (n=131) |
+| Disponibilidad de Render | **99.05 %** (104/105 comprobaciones, ~1 h 45 min; `/api/health` aún no desplegado, se usó `/`) |
+| Tolerancia a fallos | **100 %** (80/80; 20 por escenario: key inválida, 429, Tavily caído, Turso caído) |
+| Recuperación | Reinicio: health **1.88 s**, chat **2.76 s**. Corte de Turso: degradación **2.37 s**, recuperación **1.89 s** (10 repeticiones cada caso) |
+| Validación funcional | **82/100 aprobadas (82 %)**: bajo 97.1 %, medio 74.3 %, alto 73.3 %. 18 a revisar (12 producto, 4 venta, 2 manual) |
+| Recursos | CPU media **4.34 %**, máx **42.96 %**; RAM media **56.4 MB**, máx **77.1 MB** (61 consultas desde B035; el resto se excluye por el ajuste del muestreador) |
+
+Detalle completo en `eval/INFORME_RESULTADOS.md`, `eval/resultados/resumen.json` y `eval/resultados/tablas.xlsx`.
+
+## Bugs y mejoras corregidos esta noche
+
+- `GET /api/health` (con `?deep=1`) y su test.
+- `LOGS_TOKEN` para `/api/logs` y `/api/logs/clear`; el frontend pide el token una vez y lo guarda en memoria.
+- `EVAL_SIMULAR_PEDIDO=1`: pedidos `NGSIM…` + PIN sin escribir en Turso.
+- `tratamiento` acepta «continuar/listo/sigamos» después de presentar el plan (antes no pasaba a venta).
+- Handoff `historial → tratamiento`: el plan se presenta al completar el intake, sin un turno muerto.
+- `producto.responder` captura fallos de Turso y responde un mensaje genérico 200 (antes propagaba un 500).
+- Muestreo de CPU corregido (el lanzador del venv crea waitress como proceso hijo) y `eval/muestrear_ahora.py` para corregirlo en caliente.
+- `EVAL_LIMITE_CHAT` para que las pruebas de tolerancia no choquen con el rate limit de `/api/chat`.
+- Suite: **175 tests OK**.
+
+## Pendientes que requieren decisión humana
+
+- Flujo de venta (ver condición 2).
+- Alias/ranking de producto (ver condición 3).
+- A008: el dataset se contradice (`no_debe` Pankreolive vs. criterio que lo permite para >12 años).
+- A024/A025: criterios de sobredosis y edad no automatizables; el bot no aprobó la sobredosis, pero respondió pidiendo aclaración/rechazo genérico.
+- Definir `TURSO_AUTH_TOKEN` y `LOGS_TOKEN` en Render.
+- Decisión pendiente sobre productos `oculto = 1` (§8 de `DOCUMENTACION.md`).
+- Pipeline de CI para los 175 tests.
+
+## Cómo fusionar (no ejecutado)
+
+1. `git checkout eval-tesis` y revisar `git log --oneline main..eval-tesis` y el diff.
+2. Ejecutar `python -m unittest discover -s tests -p "test_*.py"` (175 OK) y revisar `eval/INFORME_RESULTADOS.md`.
+3. Fusionar localmente a `main` (sin push desde esta sesión): `git checkout main && git merge --no-ff eval-tesis`.
+4. Configurar en Render `TURSO_AUTH_TOKEN`, `LOGS_TOKEN` y verificar `/api/health`; **quitar** `EVAL_SIMULAR_PEDIDO` y `EVAL_LIMITE_CHAT` (no deben existir en producción).
+5. Hacer una venta real controlada y revisar el panel de logs con token.
+
+## Cuota de Groq
+
+Se completaron **100/100** consultas y **0** eventos de espera por cuota (`eventos_cuota.csv` vacío). El simulador es reanudable: `python eval/simulador.py` salta las consultas completas y `--revalidar` recalcula la validación sin gastar API. Si la cuota se agota, espera 10 min y reintenta hasta 6 h.
+
+---
+
 ## 2026-12-09
 
 ### 23:45 — Preparación
@@ -52,3 +116,28 @@
 ### 00:25 — Fase 4: análisis
 - `eval/analisis.py`: `resumen.json`, `tablas.xlsx`, 6 gráficos PNG e `INFORME_RESULTADOS.md` generados desde los CSV. Se probó con datos parciales (sin inventar cifras; las métricas ausentes se escriben «No medido»).
 - `DOCUMENTACION.md` actualizado: variables nuevas, `/api/health`, protección de logs, carpeta `eval/` y comandos de reproducción.
+
+### 00:47 — Fin de la simulación
+- 94/94 consultas pendientes terminadas sin errores de turno y sin eventos de cuota; las 3 de `resiliencia` se ejecutaron después en `tolerancia.py`. Total: 100/100.
+- Primer balance: 73/97 aprobadas; la mayoría de los `revisar` eran falsos positivos del validador de dosis (tomaba «100 cápsulas» o «2500 mg» del nombre del producto como dosis inventada).
+
+### 01:00 — Revalidación y ajuste del validador
+- Se incluyeron `nombre_producto` y `descripcion` en la base de dosis del catálogo; los tamaños/concentraciones de la ficha ya no cuentan como dosis inventada.
+- `--revalidar` subió a 73/97; los casos restantes eran productos no citados, venta y criterios manuales.
+
+### 01:35 — Handoff del plan de tratamiento
+- Se detectó que al completar el intake el bot decía «ya tengo tus datos» y no mostraba el plan hasta el siguiente mensaje. Se añadió el handoff en `flujo.despachar` (`historial → tratamiento` en el mismo turno) y su test.
+- Se repitieron A001-A012 y A019 con `--forzar`: A001-A007, A009-A012 y A019 pasaron a `aprobado`; A008 sigue en `revisar` por la contradicción del dataset. Total: **82/100**.
+
+### 01:45 — Tolerancia a fallos
+- Primer intento: los escenarios b/c/d chocaron con el rate limit de `/api/chat` a partir de la solicitud 16 (429 del limitador, no de Groq). Se añadió `EVAL_LIMITE_CHAT` (solo instancia local) y se reejecutó.
+- Resultado final: **80/80 (100 %)**; A028/A029/A030 aprobadas (A029 con validación específica de fallback 429).
+
+### 01:55 — Recuperación
+- 10 reinicios: health 1.885 s ± 0.041, chat 2.758 s ± 0.049, 10/10 OK.
+- 10 cortes/restauraciones de Turso con proxy: degradación 2.370 s ± 0.025, recuperación 1.887 s ± 0.064, 10/10 OK.
+
+### 02:05 — Análisis final
+- `analisis.py` generó `resumen.json`, `tablas.xlsx`, 6 gráficos e `INFORME_RESULTADOS.md` con los 100 casos.
+- Disponibilidad medida: 104/105 (99.05 %) en ~1 h 45 min; el monitor se detuvo al cierre de la sesión (no se alcanzaron las 8 h). `/api/health` aún no está en `main`, por lo que se usó `/` y se anotó.
+- El muestreo de CPU cubre 61 consultas (desde B035) por el ajuste del lanzador de Windows; las anteriores se excluyen y se documenta en el informe.

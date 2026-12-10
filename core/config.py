@@ -90,6 +90,10 @@ TURSO_TOKEN_ESCRITURA: str = (os.environ.get("TURSO_AUTH_TOKEN")
 # Simula la confirmación de pedidos: no escribe en Turso y devuelve un ID
 # NGSIM + fecha + secuencia. Solo para la evaluación; apagado por defecto.
 EVAL_SIMULAR_PEDIDO: bool = _leer_bool("EVAL_SIMULAR_PEDIDO")
+# Límite de /api/chat. En producción se mantiene 30/min y 500/día; las pruebas
+# de tolerancia levantan el límite de la instancia local con EVAL_LIMITE_CHAT
+# para no confundir el 429 del limitador con el 429 de Groq.
+LIMITE_CHAT: str = os.environ.get("EVAL_LIMITE_CHAT", "30 per minute;500 per day")
 # Token opcional para /api/logs y /api/logs/clear. Si está vacío, el panel
 # sigue abierto como antes (comportamiento de desarrollo).
 LOGS_TOKEN: str = os.environ.get("LOGS_TOKEN", "")

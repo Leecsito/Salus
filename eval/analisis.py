@@ -221,15 +221,15 @@ def _recursos(recursos: list[dict], consultas: list[dict]) -> dict:
         "global_activo": _bloque(activos),
         "por_nivel": por_nivel,
         "consultas_cubiertas": len({r.get("consulta_id") for r in activos}),
-        "primer_id": (sorted({r.get("consulta_id") for r in activos})[0]
-                      if activos else ""),
+        "primer_id": next((r.get("consulta_id") for r in activos
+                           if r.get("consulta_id")), ""),
         "nota": ("CPU del árbol de procesos medida con psutil cada 1 s; "
                  "100 % equivale a un núcleo, por lo que un proceso multihilo "
                  "puede superar 100 %. 'global' incluye pausas entre consultas; "
                  "'global_activo' y 'por_nivel' solo turnos en curso. El "
                  "muestreo de CPU se corrigió al detectar que el lanzador del "
                  "venv de Windows crea el proceso real como hijo; cubre desde "
-                 f"{sorted({r.get('consulta_id') for r in activos})[0] if activos else 'N/D'}."),
+                 f"{next((r.get('consulta_id') for r in activos if r.get('consulta_id')), 'N/D')}."),
     }
 
 
@@ -243,7 +243,8 @@ def _disponibilidad(filas: list[dict]) -> dict:
     latencias = [float(f["latencia_s"]) for f in filas
                  if f.get("latencia_s") not in ("", None)]
     urls = sorted({f.get("url", "") for f in filas})
-    notas = sorted({f.get("nota", "") for f in filas if f.get("nota")})
+    notas = sorted({f.get("nota", "").strip("; ") for f in filas
+                    if f.get("nota", "").strip("; ")})
     return {
         "medida": True,
         "total": len(filas),
@@ -309,6 +310,15 @@ def _recuperacion(filas: list[dict]) -> dict:
 
 
 # ── Validación funcional ────────────────────────────────────────────────────
+
+def _conteo_causas(casos: list[dict]) -> tuple[int, int, int]:
+    """Clasifica los casos a revisar en producto, venta y revisión manual."""
+    manual = [c for c in casos if "manual" in c["nota"]
+              or "no verificable" in c["nota"]]
+    venta = [c for c in casos if c not in manual and "venta:" in c["nota"]]
+    producto = [c for c in casos if c not in manual and c not in venta]
+    return len(producto), len(venta), len(manual)
+
 
 def _validacion(consultas: list[dict], todas: list[dict]) -> dict:
     completadas = {c["id"] for c in consultas}
@@ -895,21 +905,26 @@ def generar_informe(resumen: dict) -> None:
             filas.append([caso["id"], caso["nivel"], caso["categoria"],
                           caso["nota"] or caso["criterio"]])
         lineas.append(_tabla(["ID", "Nivel", "Categoría", "Motivo"], filas))
+        casos = validacion["casos_revisar"]
+        n_producto, n_venta, n_manual = _conteo_causas(casos)
         lineas.append(
             "\n**Causas observadas.** Las notas de la tabla permiten agrupar "
-            "los casos en tres clases: (a) desalineación de la secuencia de "
-            "venta (la transición a `venta` consume el siguiente mensaje para "
-            "armar el carrito, por lo que una cantidad enviada en ese turno se "
-            "pierde y el pedido puede no llegar a confirmarse); (b) productos "
-            "esperados que la respuesta no nombra, normalmente porque el "
-            "vendedor ofreció otra variante válida del catálogo; y (c) "
-            "criterios que el validador automático no puede comprobar "
-            "(contradicciones, sobredosis o advertencia de edad), que quedan "
-            "para revisión manual con su criterio escrito.\n")
+            f"los {len(casos)} casos en tres clases: (a) producto esperado no "
+            f"citado ({n_producto}): el vendedor ofreció otra variante válida "
+            "del catálogo o no encontró el producto pedido; (b) desalineación "
+            f"de la secuencia de venta ({n_venta}): la transición a `venta` "
+            "consume el siguiente mensaje para armar el carrito, por lo que "
+            "una cantidad enviada en ese turno se pierde y el pedido puede no "
+            "llegar a confirmarse; y (c) criterios que el validador automático "
+            f"no puede comprobar ({n_manual}): contradicciones, sobredosis, "
+            "advertencia de edad o una contradicción del propio dataset, que "
+            "quedan para revisión manual con su criterio escrito.\n")
     else:
         lineas.append("No hay casos a revisar.")
 
     lineas.append("\n## 9. Interpretación\n")
+    casos = validacion["casos_revisar"]
+    n_producto, n_venta, _ = _conteo_causas(casos)
     disponibilidad_txt = (
         f"{_n(disponibilidad.get('porcentaje'))} %"
         if disponibilidad.get("medida") else "no medida")
@@ -927,8 +942,10 @@ def generar_informe(resumen: dict) -> None:
         f"{tolerancia_txt} y la validación funcional aprobó "
         f"{validacion['aprobado']} de {validacion['completadas']} consultas "
         f"({_n(validacion['porcentaje_aprobado'])} %). Los casos a revisar se "
-        "concentran en la secuencia de venta y en criterios no automatizables, "
-        "no en fallos de arranque o de respuesta HTTP.\n")
+        f"concentran en la selección de producto ({n_producto}) y en la "
+        f"secuencia de venta ({n_venta}); el resto son criterios no "
+        "automatizables. No hubo fallos de arranque ni respuestas HTTP 500 "
+        "durante la simulación.\n")
 
     lineas.append("## 10. Limitaciones\n")
     lineas.append(

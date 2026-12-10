@@ -127,6 +127,7 @@ def _entorno_servidor(extra_env: dict | None = None) -> dict:
         "PRUEBA_PRODUCTOS_IDS": PRODUCTOS_PRUEBA,
         "PRUEBA_ENFERMEDADES_IDS": ENFERMEDADES_PRUEBA,
         "EVAL_SIMULAR_PEDIDO": "1",
+        "EVAL_LIMITE_CHAT": "1000 per minute;10000 per day",
         "PYTHONUNBUFFERED": "1",
         "PYTHONIOENCODING": "utf-8",
     })

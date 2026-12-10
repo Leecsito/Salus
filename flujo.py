@@ -71,5 +71,11 @@ def despachar(fase: str, mensaje: str, historial: list):
         if not comp_historial.intake_validado():
             logger.warning("Transición a tratamiento bloqueada: intake clínico incompleto")
             return TRANSICION_INTAKE_INCOMPLETO, "historial", []
+        # Handoff clínico: al completar el intake se presenta el plan en el
+        # mismo turno (evita un turno muerto tras "ya tengo tus datos").
+        responder_tratamiento = FASES.get("tratamiento")
+        if responder_tratamiento is not None:
+            logger.info("Handoff historial → tratamiento: presentando el plan")
+            return responder_tratamiento(mensaje, [])
 
     return respuesta, siguiente_fase, historial_actualizado

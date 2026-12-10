@@ -8,7 +8,7 @@ import logging
 import os
 import time
 
-from core.config import SECRET_KEY, LOGS_TOKEN, validar_config
+from core.config import SECRET_KEY, LOGS_TOKEN, LIMITE_CHAT, validar_config
 from core.logs import buffer_logs, configurar_logging, recortar
 from core.salud import ping_turso
 from core.sesion import compactar_historial
@@ -111,7 +111,7 @@ def health():
     return jsonify({"status": "ok"})
 
 @app.route("/api/chat", methods=["POST"])
-@limiter.limit("30 per minute;500 per day")
+@limiter.limit(LIMITE_CHAT)
 def chat():
     """
     Endpoint del chat: valida la petición, delega en el orquestador (flujo.py)
