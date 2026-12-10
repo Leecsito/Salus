@@ -25,7 +25,7 @@
 | Disponibilidad de Render | **99.05 %** (104/105 comprobaciones, ~1 h 45 min; `/api/health` aún no desplegado, se usó `/`) |
 | Tolerancia a fallos | **100 %** (80/80; 20 por escenario: key inválida, 429, Tavily caído, Turso caído) |
 | Recuperación | Reinicio: health **1.88 s**, chat **2.76 s**. Corte de Turso: degradación **2.37 s**, recuperación **1.89 s** (10 repeticiones cada caso) |
-| Validación funcional | **82/100 aprobadas (82 %)**: bajo 97.1 %, medio 74.3 %, alto 73.3 %. 18 a revisar (12 producto, 4 venta, 2 manual) |
+| Validación funcional | **82/100 aprobadas (82 %)**: bajo 97.1 %, medio 74.3 %, alto 73.3 %. 18 a revisar (10 producto, 4 venta, 4 manual) |
 | Recursos | CPU media **4.34 %**, máx **42.96 %**; RAM media **56.4 MB**, máx **77.1 MB** (61 consultas desde B035; el resto se excluye por el ajuste del muestreador) |
 
 Detalle completo en `eval/INFORME_RESULTADOS.md`, `eval/resultados/resumen.json` y `eval/resultados/tablas.xlsx`.

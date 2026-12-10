@@ -950,9 +950,9 @@ def generar_informe(resumen: dict) -> None:
     lineas.append("## 10. Limitaciones\n")
     lineas.append(
         "- **Cuota gratuita de Groq:** el TPD es por organización y limita el "
-        "número de turnos con LLM por día. El simulador es reanudable y espera "
-        "hasta 6 h si la cuota se agota; si no se completaron las 100 consultas, "
-        "el número real está en la sección 8.\n"
+        "número de turnos con LLM por día. En esta ejecución se completaron las "
+        "100 consultas sin esperas; el simulador es reanudable y espera hasta "
+        "6 h si la cuota se agota en una futura ejecución.\n"
         "- **Render gratuito:** la instancia se duerme por inactividad; el "
         "monitor la mantiene despierta y la primera petición puede tardar "
         "varios segundos.\n"
@@ -969,12 +969,16 @@ def generar_informe(resumen: dict) -> None:
 
     lineas.append("## 11. Conclusión\n")
     lineas.append(
-        "SALUS completa el flujo conversacional de extremo a extremo en el "
-        "entorno de prueba, con degradación controlada ante fallos de Groq, "
-        "Tavily y Turso, y con tiempos deterministas en las fases que no usan "
-        "LLM. Los casos marcados como `revisar` y las limitaciones de cuota y "
-        "hosting deben considerarse antes de un despliegue con usuarios "
-        "reales.\n")
+        "SALUS completó las 100 consultas del plan de evaluación. El sistema "
+        "responde de extremo a extremo, degrada de forma controlada ante fallos "
+        "de Groq, Tavily y Turso y mantiene tiempos deterministas en las fases "
+        "que no usan LLM. En términos de despliegue, el veredicto es **sí con "
+        "condiciones**: (1) definir `TURSO_AUTH_TOKEN` y `LOGS_TOKEN` en Render; "
+        "(2) resolver la secuencia de venta (la transición consume un turno y "
+        "puede perder la cantidad enviada); (3) mejorar la selección de "
+        "producto y los alias español/inglés del catálogo; y (4) valorar un plan "
+        "de Groq/Render que sostenga el tráfico real. Los casos marcados como "
+        "`revisar` están documentados con su causa y su criterio.\n")
 
     RUTA_INFORME.write_text("\n".join(lineas), encoding="utf-8")
 

@@ -1,9 +1,9 @@
 # Resultados de la evaluación de Eficiencia de Desempeño y Fiabilidad (ISO/IEC 25010)
 
 **Proyecto:** SALUS — chatbot de atención y ventas de Nature's Green  
-**Fecha del análisis:** 2026-12-10T02:06:32-05:00  
+**Fecha del análisis:** 2026-12-10T02:07:40-05:00  
 **Rama:** `eval-tesis`  
-**Commit:** `b8e0d17`
+**Commit:** `a7659e9`
 
 ## 1. Entorno de prueba
 
@@ -161,7 +161,7 @@ Los datos anteriores describen el comportamiento del sistema en el entorno local
 
 ## 10. Limitaciones
 
-- **Cuota gratuita de Groq:** el TPD es por organización y limita el número de turnos con LLM por día. El simulador es reanudable y espera hasta 6 h si la cuota se agota; si no se completaron las 100 consultas, el número real está en la sección 8.
+- **Cuota gratuita de Groq:** el TPD es por organización y limita el número de turnos con LLM por día. En esta ejecución se completaron las 100 consultas sin esperas; el simulador es reanudable y espera hasta 6 h si la cuota se agota en una futura ejecución.
 - **Render gratuito:** la instancia se duerme por inactividad; el monitor la mantiene despierta y la primera petición puede tardar varios segundos.
 - **CPU local:** la utilización de CPU y RAM se midió en el equipo local, no en Render. Los valores son indicativos del proceso, no del hosting.
 - **MODO_PRUEBA:** el catálogo se limita a 60 productos y las enfermedades a 8 y 77; los resultados no cubren todo el catálogo real.
@@ -170,4 +170,4 @@ Los datos anteriores describen el comportamiento del sistema en el entorno local
 
 ## 11. Conclusión
 
-SALUS completa el flujo conversacional de extremo a extremo en el entorno de prueba, con degradación controlada ante fallos de Groq, Tavily y Turso, y con tiempos deterministas en las fases que no usan LLM. Los casos marcados como `revisar` y las limitaciones de cuota y hosting deben considerarse antes de un despliegue con usuarios reales.
+SALUS completó las 100 consultas del plan de evaluación. El sistema responde de extremo a extremo, degrada de forma controlada ante fallos de Groq, Tavily y Turso y mantiene tiempos deterministas en las fases que no usan LLM. En términos de despliegue, el veredicto es **sí con condiciones**: (1) definir `TURSO_AUTH_TOKEN` y `LOGS_TOKEN` en Render; (2) resolver la secuencia de venta (la transición consume un turno y puede perder la cantidad enviada); (3) mejorar la selección de producto y los alias español/inglés del catálogo; y (4) valorar un plan de Groq/Render que sostenga el tráfico real. Los casos marcados como `revisar` están documentados con su causa y su criterio.
