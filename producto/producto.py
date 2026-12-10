@@ -818,7 +818,7 @@ async def ejecutar_busqueda_producto(mensaje_usuario: str, contexto: str = "",
     # de un producto concreto, cambios de presentación y datos puntuales, donde
     # manda el estado de la conversación o la ficha del producto vigente.
     if (comp_kb.KB_BUSQUEDA and not buscar_alternativas and not presentacion
-            and not (referencia or es_dato)):
+            and not termino and not (referencia or es_dato)):
         try:
             resultados_kb, condiciones_kb = await comp_kb.buscar_por_kb(
                 mensaje_usuario)

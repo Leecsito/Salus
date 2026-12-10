@@ -326,6 +326,28 @@ class FlujoKbTest(unittest.TestCase):
         self.assertEqual(termino, "gastritis")
         self.assertTrue(buscar.await_count >= 1)
 
+    def test_producto_con_termino_explicito_no_usa_kb(self):
+        producto_dict = _producto("Ural-Bph", 767)
+        datos = {
+            "termino": "próstata", "necesidad": "próstata",
+            "intencion": "producto", "requiere_web": False, "busqueda": [],
+            "fallo": False, "limite_diario": False,
+        }
+        with patch.object(producto.comp_kb, "KB_BUSQUEDA", True), \
+             patch.object(producto.comp_kb, "buscar_por_kb",
+                          side_effect=AssertionError("término explícito no usa KB")), \
+             patch.object(producto, "extraer_termino", return_value=datos), \
+             patch.object(producto, "buscar_producto",
+                          new=AsyncMock(return_value=[producto_dict])), \
+             patch.object(producto, "buscar_por_necesidad",
+                          new=AsyncMock(return_value=[])), \
+             patch.object(producto, "generar_respuesta_vendedor",
+                          return_value="respuesta ficha"):
+            respuesta, fase, _, _, _, _ = asyncio.run(
+                producto.ejecutar_busqueda_producto(
+                    "tienen algo para la próstata", "", {}))
+        self.assertEqual((respuesta, fase), ("respuesta ficha", "producto"))
+
     def test_producto_no_consulta_kb_si_flag_apagado(self):
         datos = {
             "termino": "gastritis", "necesidad": "gastritis",
