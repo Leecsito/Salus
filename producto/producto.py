@@ -29,6 +29,7 @@ from producto.extractor import extraer_termino
 from producto.database  import (buscar_producto, buscar_por_necesidad,
                                 menciona_producto, ordenar_resultados,
                                 _relevancia_producto)
+from producto import kb as comp_kb
 from producto.buscador  import buscar_en_web
 from producto.vendedor   import generar_respuesta_vendedor, requiere_campos_medicos
 from venta.preparacion   import preparar_venta
@@ -809,8 +810,43 @@ async def ejecutar_busqueda_producto(mensaje_usuario: str, contexto: str = "",
     resultados_db = []
     presentacion_no_disponible = False
     terminos_busqueda = datos.get("busqueda") or []
+    resultados_kb = []
+    condiciones_kb = []
+    busqueda_kb = False
 
-    if buscar_alternativas:
+    # Búsqueda por KB (alias → condición → productos). Se omite en seguimientos
+    # de un producto concreto, cambios de presentación y datos puntuales, donde
+    # manda el estado de la conversación o la ficha del producto vigente.
+    if (comp_kb.KB_BUSQUEDA and not buscar_alternativas and not presentacion
+            and not (referencia or es_dato)):
+        try:
+            resultados_kb, condiciones_kb = await comp_kb.buscar_por_kb(
+                mensaje_usuario)
+        except Exception as e:
+            logger.warning("Producto | falló la búsqueda KB (%s) → se usa la ficha", e)
+        if condiciones_kb:
+            for condicion in condiciones_kb[:3]:
+                nombre_condicion = (condicion.get("nombre") or "").strip()
+                if nombre_condicion and nombre_condicion not in terminos_busqueda:
+                    terminos_busqueda.append(nombre_condicion)
+            if not termino and not necesidad:
+                termino = condiciones_kb[0]["nombre"]
+                necesidad = termino
+                termino_vendedor = termino
+        if resultados_kb:
+            busqueda_kb = True
+            resultados_db = resultados_kb
+            if not termino:
+                termino = (condiciones_kb[0]["nombre"] if condiciones_kb
+                           else (necesidad or "producto"))
+            termino_vendedor = termino or necesidad
+            logger.info("Producto | KB encontró %d producto(s) para %r | condiciones=%s",
+                        len(resultados_kb), recortar(mensaje_usuario, 80),
+                        [c["nombre"] for c in condiciones_kb[:3]])
+
+    if busqueda_kb:
+        resultados_db = resultados_kb
+    elif buscar_alternativas:
         resultados_db, presentacion_no_disponible = await _buscar_alternativas_necesidad(
             necesidad, ofrecidos_previos, presentacion)
         termino_vendedor = necesidad
@@ -910,7 +946,7 @@ async def ejecutar_busqueda_producto(mensaje_usuario: str, contexto: str = "",
     # Búsqueda complementaria por necesidad: sinónimos + descripción y
     # para_que_sirve en español. Si no hay término explícito, las coincidencias
     # por necesidad van primero; si lo hay, se añaden como alternativas.
-    if necesidad and not buscar_alternativas:
+    if necesidad and not buscar_alternativas and not busqueda_kb:
         resultados_necesidad = await buscar_por_necesidad(
             necesidad, excluir=ofrecidos_previos, presentacion=presentacion)
         if resultados_necesidad:

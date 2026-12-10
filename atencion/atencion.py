@@ -7,14 +7,20 @@ empatía y clasifica la necesidad del cliente para decidir la siguiente fase.
 import json
 import logging
 import re
+import asyncio
 from core.config import HISTORIAL_TURNOS
 from core.groq_cliente import llamar_groq
 from core.logs import recortar
 from core.necesidades import normalizar, pide_producto_para_necesidad
+from core.kb import pide_tratamiento
 from producto.contexto import ultimos_mensajes_texto
 from producto.producto import responder as responder_producto
+from producto import kb as comp_kb
 
 logger = logging.getLogger("salus.atencion")
+
+TRANSICION_HISTORIAL = ("Claro, para recomendarte un tratamiento primero necesito revisar "
+                        "tus antecedentes de salud. Empecemos por tu historial clínico.")
 
 _RE_EDAD = re.compile(r"\b(\d{1,2})\s*(?:anos|años)\b")
 
@@ -110,6 +116,30 @@ def responder(mensaje_usuario: str, historial: list):
         logger.info("Atención | edad + pedido de producto → handoff directo a producto | user=%r",
                     recortar(mensaje_usuario))
         return _handoff_producto(mensaje_usuario, historial)
+
+    # Regla de negocio: un tratamiento siempre pasa primero por el historial.
+    if pide_tratamiento(mensaje_usuario):
+        logger.info("Atención | pidió tratamiento → historial clínico | user=%r",
+                    recortar(mensaje_usuario))
+        return TRANSICION_HISTORIAL, "historial", []
+
+    # Fase 6: si el mensaje nombra un síntoma/estado/objetivo y la KB tiene
+    # productos, se muestran hasta 3 y se ofrece el tratamiento por historial.
+    # No se vuelve a preguntar "¿qué te gustaría?".
+    if comp_kb.KB_BUSQUEDA:
+        try:
+            productos_kb, condiciones_kb = asyncio.run(
+                comp_kb.buscar_por_kb(mensaje_usuario))
+        except Exception as e:
+            logger.warning("Atención | falló la búsqueda KB (%s) → sigue el flujo normal", e)
+            productos_kb, condiciones_kb = [], []
+        if productos_kb:
+            respuesta_kb = comp_kb.formatear_recomendacion(
+                productos_kb, condiciones_kb, maximo=3)
+            logger.info("Atención | KB %s → asesoría con %d producto(s) | user=%r",
+                        [c["nombre"] for c in condiciones_kb[:3]],
+                        len(productos_kb), recortar(mensaje_usuario))
+            return respuesta_kb, "asesoria", historial
 
     # Necesidad concreta + pedido: el catálogo manda; atención no recomienda.
     if pide_producto_para_necesidad(mensaje_usuario):
