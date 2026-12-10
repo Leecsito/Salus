@@ -549,6 +549,10 @@ def responder(mensaje_usuario: str, historial: list):
     estado = _leer_estado()
     seed = consumir_seed()
 
+    if _es_cancelar(mensaje):
+        _limpiar_estado()
+        return MENSAJE_CANCELADO, "atencion", []
+
     if seed is not None:
         try:
             estado, omitidos = asyncio.run(_armar_carrito(seed, estado))
@@ -564,7 +568,7 @@ def responder(mensaje_usuario: str, historial: list):
             if omitidos:
                 mensaje_vacio = (f"Quité {omitidos} producto(s) sin stock u ocultos. "
                                  + mensaje_vacio)
-            return mensaje_vacio, "producto", []
+            return mensaje_vacio, "venta", []
         _guardar_estado(estado)
         respuesta = _prompt_por_etapa(estado)
         if omitidos:
@@ -592,7 +596,7 @@ def responder(mensaje_usuario: str, historial: list):
             estado["etapa"] = "resumen"
             _guardar_estado(estado)
             marcar_agregando()
-            return MENSAJE_CARRITO_VACIO, "producto", []
+            return (MENSAJE_CARRITO_VACIO + " Si lo prefieres, dime «cancelar»."), "venta", []
         _guardar_estado(estado)
         return _prompt_por_etapa(estado), "venta", []
 

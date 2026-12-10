@@ -401,6 +401,24 @@ class ReglasGeneralesTest(unittest.TestCase):
         self.assertIn("levantarse en la noche a orinar", nicturia)
 
 
+class IntencionAjusteTest(unittest.TestCase):
+    def test_compra_explicita_y_pedido_de_info(self):
+        self.assertEqual(
+            producto._ajustar_intencion("mándame el link del frasco", "venta"),
+            "producto")
+        self.assertEqual(
+            producto._ajustar_intencion("cuánto cuesta el frasco", "venta"),
+            "producto")
+        self.assertEqual(
+            producto._ajustar_intencion("me llevo dos frascos", "producto"),
+            "venta")
+        self.assertEqual(
+            producto._ajustar_intencion("lo compro", "producto"), "venta")
+        self.assertEqual(
+            producto._ajustar_intencion("quiero ver opciones", "producto"),
+            "producto")
+
+
 class FlagKbTest(unittest.TestCase):
     def test_apagada_no_consulta_turso(self):
         with patch.object(producto_kb, "KB_BUSQUEDA", False), \

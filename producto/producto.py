@@ -617,6 +617,24 @@ def _respuesta_sin_llm(termino: str, resultados_db: list, requiere_web: bool) ->
     lineas.append("¿Cuál te interesa o para qué lo necesitas?")
     return "\n".join(lineas)
 
+def _ajustar_intencion(mensaje: str, intencion: str) -> str:
+    """Prioriza compra explícita y evita iniciar venta por pedir enlace/precio."""
+    plano = _normalizar(mensaje)
+    info = ("enlace", "link", "precio", "cuanto cuesta", "cuánto cuesta",
+            "dosis", "contraindicaciones", "como se toma", "cómo se toma",
+            "informacion", "información")
+    fuerte = ("lo quiero", "la quiero", "me llevo", "me la llevo",
+              "me lo llevo", "lo compro", "la compro")
+    compra = ("comprar", "pagar", "confirmar", "pedido", "carrito",
+              "lo quiero", "la quiero", "me llevo", "lo compro", "la compro")
+    if any(frase in plano for frase in info) and not any(
+            frase in plano for frase in fuerte):
+        return "producto"
+    if any(frase in plano for frase in compra):
+        return "venta"
+    return intencion
+
+
 def responder(mensaje_usuario: str, historial: list):
     """
     Firma estándar de componente: (mensaje, historial) -> (respuesta, siguiente_fase, historial).
@@ -776,6 +794,7 @@ async def ejecutar_busqueda_producto(mensaje_usuario: str, contexto: str = "",
                     (time.perf_counter() - inicio) * 1000, recortar(TRANSICION_HISTORIAL, 200))
         return TRANSICION_HISTORIAL, "historial", "", "", [], _salida(None, recientes_previos, presentacion)
 
+    intencion = _ajustar_intencion(mensaje_usuario, intencion)
     siguiente_fase = "venta" if intencion == "venta" else "producto"
 
     # Referencias a productos ya ofrecidos ("el gotero", "el de cápsulas",
