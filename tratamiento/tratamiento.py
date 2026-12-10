@@ -103,7 +103,9 @@ _RE_DESPEDIDA = re.compile(
     r"no gracias|muchas gracias)$"
 )
 _RE_AFIRMACION = {"si", "claro", "dale", "de acuerdo", "ok", "acepto",
-                  "me lo llevo", "lo quiero", "los quiero", "si quiero"}
+                  "me lo llevo", "lo quiero", "los quiero", "si quiero",
+                  "continuar", "continuemos", "listo", "sigamos", "pasemos",
+                  "vamos"}
 
 _ORDINALES = (
     ("el primero", 0), ("la primera", 0), ("primero", 0), ("primera", 0),

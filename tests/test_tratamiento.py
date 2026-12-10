@@ -396,6 +396,22 @@ class TransicionesTest(unittest.TestCase):
         self.assertEqual(historial_conv, [])
         self.assertIn("venta", respuesta.lower())
 
+    def test_continuar_tras_plan_pasa_a_venta(self):
+        app = _app()
+        fakes = self._contexto()
+        with app.test_request_context("/"):
+            session[historial.CLAVE_SESION] = _estado_clinico()
+            with patch.object(tratamiento, "buscar_enfermedades", fakes[0]), \
+                 patch.object(tratamiento, "buscar_tratamientos", fakes[1]), \
+                 patch.object(tratamiento, "buscar_precauciones", fakes[2]):
+                tratamiento.responder("ok", [])
+                respuesta, fase, historial_conv = tratamiento.responder(
+                    "continuar", [])
+
+        self.assertEqual(fase, "venta")
+        self.assertEqual(historial_conv, [])
+        self.assertIn("venta", respuesta.lower())
+
     def test_pregunta_por_producto_hace_handoff(self):
         app = _app()
         fakes = self._contexto()
