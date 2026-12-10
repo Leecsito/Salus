@@ -100,5 +100,16 @@ class ClaimsYEstiloTest(unittest.TestCase):
         self.assertIn("Strestop", texto)
 
 
+class ResilienciaProductoTest(unittest.TestCase):
+    def test_fallo_de_turso_no_propaga_excepcion(self):
+        with patch.object(producto, "ejecutar_busqueda_producto",
+                          side_effect=RuntimeError("Turso caído")):
+            respuesta, fase, historial = producto.responder("¿Tienen omega 3?", [])
+
+        self.assertEqual(fase, "producto")
+        self.assertIn("catálogo", respuesta.lower())
+        self.assertIsInstance(historial, list)
+
+
 if __name__ == "__main__":
     unittest.main()

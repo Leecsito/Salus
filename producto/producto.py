@@ -60,6 +60,8 @@ _MARCADOR_ESTADO = MARCADOR_ESTADO
 
 MENSAJE_SIN_CUOTA = ("Estoy teniendo un problema técnico para procesar tu consulta. "
                      "Intenta de nuevo en unos minutos.")
+MENSAJE_CATALOGO_NO_DISPONIBLE = ("No pude consultar el catálogo en este momento. "
+                                  "¿Quieres intentar de nuevo?")
 
 # Palabras que marcan un dato puntual de la ficha (dispara el respaldo web
 # cuando el extractor falla o no lo marca). Incluye dosis, contraindicaciones,
@@ -619,8 +621,15 @@ def responder(mensaje_usuario: str, historial: list):
         presentacion = ultimo.get("presentacion", "")
     else:
         presentacion = ""
-    respuesta, siguiente_fase, termino, necesidad, ofrecidos, salida = asyncio.run(
-        ejecutar_busqueda_producto(mensaje_usuario, contexto, ultimo, presentacion))
+    try:
+        respuesta, siguiente_fase, termino, necesidad, ofrecidos, salida = asyncio.run(
+            ejecutar_busqueda_producto(mensaje_usuario, contexto, ultimo, presentacion))
+    except Exception as e:
+        # Turso u otra dependencia caída: se degrada a un mensaje genérico en
+        # JSON (200) en lugar de propagar un 500 al cliente.
+        logger.error("Producto | falló la búsqueda, se degrada sin catálogo: %s",
+                     e, exc_info=True)
+        return MENSAJE_CATALOGO_NO_DISPONIBLE, "producto", historial
 
     if isinstance(salida, dict) and "producto_actual" in salida:
         producto_actual = salida.get("producto_actual")
