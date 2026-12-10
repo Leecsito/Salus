@@ -101,6 +101,17 @@ LOGS_TOKEN: str = os.environ.get("LOGS_TOKEN", "")
 # tolerancia a fallos para apuntar a un mock local; vacío = API oficial.
 GROQ_BASE_URL: str = os.environ.get("GROQ_BASE_URL", "")
 
+# ── Proveedor LLM (Groq u Ollama local) ─────────────────────────────────────
+# groq = API de Groq con rotación de keys (comportamiento de producción).
+# ollama = API compatible con OpenAI en local, para desarrollo sin gastar TPD.
+LLM_PROVIDER: str = os.environ.get("LLM_PROVIDER", "groq").strip().lower()
+OLLAMA_URL: str = os.environ.get("OLLAMA_URL", "http://localhost:11434/v1").rstrip("/")
+OLLAMA_MODELO_DIALOGO: str = os.environ.get(
+    "OLLAMA_MODELO_DIALOGO", "qwen2.5:7b").strip()
+OLLAMA_MODELO_EXTRACTOR: str = os.environ.get(
+    "OLLAMA_MODELO_EXTRACTOR", OLLAMA_MODELO_DIALOGO).strip()
+OLLAMA_TIMEOUT: float = float(os.environ.get("OLLAMA_TIMEOUT", "120"))
+
 # ── Base de conocimiento de condiciones (KB) ────────────────────────────────
 # Búsqueda por alias → condición → productos. Se puede apagar para comparar con
 # la búsqueda anterior por ficha (KB_BUSQUEDA=0).
@@ -118,8 +129,17 @@ SECRET_KEY: str = os.environ.get("SECRET_KEY", "")
 def validar_config():
     """Lanza un error claro si faltan variables críticas."""
     errores = []
-    if not API_KEYS:
+    if LLM_PROVIDER not in ("groq", "ollama"):
+        errores.append("LLM_PROVIDER debe ser 'groq' u 'ollama'.")
+    if LLM_PROVIDER == "groq" and not API_KEYS:
         errores.append("GROQ_API_KEYS no está definida o está vacía.")
+    if LLM_PROVIDER == "ollama":
+        if not OLLAMA_URL:
+            errores.append("OLLAMA_URL no está definida.")
+        if not OLLAMA_MODELO_DIALOGO:
+            errores.append("OLLAMA_MODELO_DIALOGO no está definido.")
+        if not OLLAMA_MODELO_EXTRACTOR:
+            errores.append("OLLAMA_MODELO_EXTRACTOR no está definido.")
     if not TURSO_URL:
         errores.append("TURSO_URL no está definida.")
     if not TURSO_TOKEN:
