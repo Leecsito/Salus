@@ -13,9 +13,14 @@ ante TPD, reintentar el mismo modelo no ayuda hasta que la cuota se renueve.
 """
 import logging
 import time
+from types import SimpleNamespace
+
+import httpx
 from groq import Groq, APIError
 
-from core.config import API_KEYS, MODELO, GROQ_BASE_URL
+from core.config import (API_KEYS, MODELO, MODELO_EXTRACCION, GROQ_BASE_URL,
+                         LLM_PROVIDER, OLLAMA_URL, OLLAMA_MODELO_DIALOGO,
+                         OLLAMA_MODELO_EXTRACTOR, OLLAMA_TIMEOUT)
 from core.logs import mascara_key
 
 logger = logging.getLogger("salus.groq")
@@ -27,6 +32,48 @@ def obtener_cliente(indice_key: int) -> Groq:
         opciones["base_url"] = GROQ_BASE_URL
     return Groq(**opciones)
 
+def _modelo_ollama(model: str) -> str:
+    """Elige el modelo local: extractor para MODELO_EXTRACCION, diálogo para el resto."""
+    if model == MODELO_EXTRACCION:
+        return OLLAMA_MODELO_EXTRACTOR
+    return OLLAMA_MODELO_DIALOGO
+
+
+def _llamar_ollama(messages, model, temperature, response_format):
+    """Llama a Ollama por su API compatible con OpenAI y adapta la respuesta."""
+    modelo = _modelo_ollama(model)
+    payload = {
+        "model": modelo,
+        "messages": messages,
+        "temperature": temperature,
+        "stream": False,
+    }
+    if response_format:
+        payload["response_format"] = response_format
+    url = f"{OLLAMA_URL.rstrip('/')}/chat/completions"
+    logger.info("Ollama → modelo=%s | temp=%s | json=%s | url=%s",
+                modelo, temperature, bool(response_format), OLLAMA_URL)
+    inicio = time.perf_counter()
+    try:
+        respuesta = httpx.post(url, json=payload, timeout=OLLAMA_TIMEOUT)
+        # Algunas versiones de Ollama no aceptan response_format: se reintenta
+        # sin él y el extractor tolera el JSON envuelto en markdown.
+        if respuesta.status_code == 400 and response_format:
+            logger.warning("Ollama rechazó response_format; reintento sin modo JSON")
+            payload.pop("response_format", None)
+            respuesta = httpx.post(url, json=payload, timeout=OLLAMA_TIMEOUT)
+        respuesta.raise_for_status()
+        datos = respuesta.json()
+        contenido = datos["choices"][0]["message"].get("content") or ""
+        logger.info("Ollama ← OK en %.0f ms",
+                    (time.perf_counter() - inicio) * 1000)
+        return SimpleNamespace(choices=[SimpleNamespace(
+            message=SimpleNamespace(content=contenido))])
+    except Exception as e:
+        logger.error("Ollama falló (%s): %s", type(e).__name__, e)
+        raise
+
+
 def es_limite_diario(error: Exception) -> bool:
     """True si el 429 es por límite de tokens por día (TPD): reintentar no ayuda."""
     texto = str(error).lower()
@@ -37,6 +84,9 @@ def llamar_groq(messages, model=MODELO, temperature=0.3, response_format=None):
     Llama a la API de Groq con fallback automático entre API keys.
     Lanza excepción si todas las keys fallan.
     """
+    if LLM_PROVIDER == "ollama":
+        return _llamar_ollama(messages, model, temperature, response_format)
+
     for intento, key_index in enumerate(range(len(API_KEYS))):
         try:
             cliente = obtener_cliente(key_index)

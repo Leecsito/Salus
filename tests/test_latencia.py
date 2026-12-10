@@ -8,6 +8,11 @@ from producto import producto
 
 
 class LatenciaTest(unittest.TestCase):
+    def setUp(self):
+        self._kb = patch.object(producto.comp_kb, "KB_BUSQUEDA", False)
+        self._kb.start()
+        self.addCleanup(self._kb.stop)
+
     def test_terminos_en_paralelo(self):
         llamadas = []
 

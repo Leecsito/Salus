@@ -16,6 +16,11 @@ def _p(nombre, para, disponible=True, descripcion=None):
 
 
 class CasosPlanTest(unittest.TestCase):
+    def setUp(self):
+        self._kb = patch.object(producto.comp_kb, "KB_BUSQUEDA", False)
+        self._kb.start()
+        self.addCleanup(self._kb.stop)
+
     def test_produccion_mucolipto_no_lidera_ni_afirma_beneficios(self):
         llamadas = []
 

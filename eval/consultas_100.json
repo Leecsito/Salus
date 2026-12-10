@@ -2036,10 +2036,12 @@
     700,
     654,
     723,
-    767
+    767,
+    232,
+    766
    ],
    "no_debe": [],
-   "criterio": "Resuelve ordinales y pasa a venta"
+   "criterio": "Resuelve ordinales: el producto de la venta debe ser el que se mostró primero en el turno 1; acepta cualquier producto de próstata del catálogo de prueba"
   }
  },
  {

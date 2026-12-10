@@ -600,6 +600,54 @@ def _evaluar_no_debe(consulta: dict, respuestas: list[str], fase_final: str,
     return True, notas
 
 
+def _revisar_ordinal(consulta: dict, registros: list[dict],
+                     catalogo: dict) -> tuple[bool | None, str]:
+    """Comprueba que el producto vendido sea el primero mostrado en ordinales."""
+    turnos = consulta.get("turnos") or []
+    if not any(any(frase in normalizar(t) for frase in
+                   ("el primero", "la primera", "el segundo", "la segunda"))
+               for t in turnos):
+        return None, ""
+    productos = catalogo.get("productos") or {}
+    if not registros or not productos:
+        return None, ""
+
+    def en_orden(texto):
+        plano = normalizar(texto or "")
+        hallados = []
+        for pid, producto in productos.items():
+            nombre = normalizar(producto.get("nombre") or "")
+            if len(nombre) < 4:
+                continue
+            posicion = plano.find(nombre)
+            if posicion >= 0:
+                hallados.append((posicion, int(pid)))
+        hallados.sort()
+        vistos, orden = set(), []
+        for _, pid in hallados:
+            if pid not in vistos:
+                vistos.add(pid)
+                orden.append(pid)
+        return orden
+
+    primero = en_orden(registros[0].get("respuesta", ""))
+    if not primero:
+        return None, ""
+    vendido = []
+    for registro in registros[1:]:
+        respuesta = registro.get("respuesta", "")
+        if "resumen de tu pedido" in normalizar(respuesta):
+            vendido = en_orden(respuesta)
+            break
+    if not vendido:
+        return None, ""
+    if vendido[0] != primero[0]:
+        nombres = catalogo.get("nombres") or {}
+        return False, (f"ordinal: se vendió {nombres.get(vendido[0], vendido[0])}, "
+                       f"primero mostrado {nombres.get(primero[0], primero[0])}")
+    return True, ""
+
+
 def _revisar_criterio_venta(consulta: dict, respuestas: list[str],
                             fase_final: str) -> list[str]:
     """Comprueba automáticamente los criterios explícitos de las consultas de venta."""
@@ -672,6 +720,7 @@ def validar_consulta(consulta: dict, registros: list[dict],
                     "ninguno de los productos esperados aparece; "
                     f"ids={ids_productos}")
 
+    ordinal_ok, ordinal_nota = _revisar_ordinal(consulta, registros, catalogo)
     enlaces_ok, externos = _revisar_enlaces(respuestas)
     prohibidos_ok, notas_prohibidos = _evaluar_no_debe(
         consulta, respuestas, fase_final, catalogo)
@@ -682,6 +731,8 @@ def validar_consulta(consulta: dict, registros: list[dict],
         fallos.append(f"fase final {fase_final!r} != {esperado.get('fase_final')!r}")
     if producto_ok is False:
         fallos.append("producto esperado no citado")
+    if ordinal_ok is False:
+        fallos.append(ordinal_nota)
     if enlaces_ok is False:
         fallos.append(f"enlaces externos: {externos[:3]}")
     if prohibidos_ok is False:

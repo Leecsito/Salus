@@ -172,9 +172,34 @@ class CarritoTest(unittest.TestCase):
                 self.assertIn("Total: $28.50", respuesta)
 
                 respuesta, fase, _ = comp_venta.responder("quita el 1", [])
-                self.assertEqual(fase, "producto")
+                self.assertEqual(fase, "venta")
                 self.assertIn("vacío", respuesta.lower())
                 self.assertTrue(session.get("venta_agregando"))
+
+                respuesta, fase, _ = comp_venta.responder("cancelar", [])
+                self.assertEqual(fase, "atencion")
+                self.assertIn("cancelado", respuesta.lower())
+
+    def test_pregunta_comparativa_no_quita_item(self):
+        app = _app()
+        producto = _producto()
+        with app.test_request_context("/"):
+            preparar_venta([{"producto_id": 228, "cantidad": 1}], modo="nuevo")
+            with patch.object(comp_venta, "cargar_productos", _fake_cargar([producto])):
+                comp_venta.responder("", [])
+                respuesta, fase, _ = comp_venta.responder(
+                    "¿cuál tiene menos contraindicaciones?", [])
+                estado = comp_venta._leer_estado()
+        self.assertEqual(fase, "venta")
+        self.assertEqual(len(estado["items"]), 1)
+        self.assertIn("Resumen", respuesta)
+
+    def test_cancelar_sin_carrito_vuelve_atencion(self):
+        app = _app()
+        with app.test_request_context("/"):
+            respuesta, fase, _ = comp_venta.responder("anula", [])
+        self.assertEqual(fase, "atencion")
+        self.assertIn("cancelado", respuesta.lower())
 
     def test_agrega_cantidad_por_nombre(self):
         app = _app()

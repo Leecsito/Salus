@@ -44,6 +44,11 @@ class ProductosMencionadosTest(unittest.TestCase):
 
 
 class FlujoVigenteTest(unittest.TestCase):
+    def setUp(self):
+        self._kb = patch.object(producto.comp_kb, "KB_BUSQUEDA", False)
+        self._kb.start()
+        self.addCleanup(self._kb.stop)
+
     def test_estres_como_se_toma_gotas_como_se_toma(self):
         llamadas = {"extractor": [], "buscar": [], "necesidad": [], "vendedor": []}
 

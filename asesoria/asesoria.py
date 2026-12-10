@@ -6,15 +6,21 @@ su necesidad y recomendar un tipo de producto específico.
 """
 import json
 import logging
+import asyncio
 from core.config import HISTORIAL_TURNOS
 from core.groq_cliente import llamar_groq
 from core.logs import recortar
 from core.necesidades import (tiene_necesidad_concreta,
                               historial_tiene_necesidad)
+from core.kb import pide_tratamiento
 from producto.contexto import ultimos_mensajes_texto
 from producto.producto import responder as responder_producto
+from producto import kb as comp_kb
 
 logger = logging.getLogger("salus.asesoria")
+
+TRANSICION_HISTORIAL = ("Claro, para recomendarte un tratamiento primero necesito revisar "
+                        "tus antecedentes de salud. Empecemos por tu historial clínico.")
 
 MENSAJE_PRODUCTO_FALLIDO = ("No pude consultar el catálogo en este momento. "
                             "¿Quieres intentar de nuevo?")
@@ -59,6 +65,31 @@ def responder(mensaje_usuario: str, historial: list):
       devuelve SOLO la respuesta de producto, nunca la recomendación previa.
     - En cualquier otro caso permanece en "asesoria" conservando el historial.
     """
+    # Regla de negocio: un tratamiento siempre pasa primero por el historial
+    # clínico. El guard central de flujo.py vuelve a validar el intake.
+    if pide_tratamiento(mensaje_usuario):
+        logger.info("Asesoría | pidió tratamiento → historial clínico | user=%r",
+                    recortar(mensaje_usuario))
+        return TRANSICION_HISTORIAL, "historial", []
+
+    # Condiciones que la KB sí reconoce pero que el léxico anterior no cubre
+    # (p. ej. "tengo ardor"): se muestran productos sin volver a preguntar.
+    if (comp_kb.KB_BUSQUEDA and not tiene_necesidad_concreta(mensaje_usuario)
+            and not historial_tiene_necesidad(historial)):
+        try:
+            productos_kb, condiciones_kb = asyncio.run(
+                comp_kb.buscar_por_kb(mensaje_usuario))
+        except Exception as e:
+            logger.warning("Asesoría | falló la búsqueda KB (%s)", e)
+            productos_kb, condiciones_kb = [], []
+        if productos_kb:
+            respuesta_kb = comp_kb.formatear_recomendacion(
+                productos_kb, condiciones_kb, maximo=3)
+            logger.info("Asesoría | KB %s → %d producto(s)",
+                        [c["nombre"] for c in condiciones_kb[:3]],
+                        len(productos_kb))
+            return respuesta_kb, "asesoria", historial
+
     # Necesidad concreta ya expresada: no volver a preguntar síntomas.
     if (tiene_necesidad_concreta(mensaje_usuario)
             or historial_tiene_necesidad(historial)):
