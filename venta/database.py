@@ -12,14 +12,18 @@ pedido:
 No se crean tablas ni se modifica el esquema. No se escriben datos de salud:
 la factura y los ítems solo contienen IDs de producto, cantidades y precios.
 """
+import asyncio
+import itertools
 import logging
+import threading
 from datetime import datetime, timedelta, timezone
 
 import libsql_client
 from libsql_client import Statement
 
 from core.config import (TURSO_URL, TURSO_TOKEN, TURSO_TOKEN_ESCRITURA,
-                         MODO_PRUEBA, PRUEBA_PRODUCTOS_IDS)
+                         MODO_PRUEBA, PRUEBA_PRODUCTOS_IDS,
+                         EVAL_SIMULAR_PEDIDO)
 
 logger = logging.getLogger("salus.venta.database")
 
@@ -240,6 +244,19 @@ def _prefijo_factura(fecha: datetime | None = None) -> str:
     return f"NG{fecha:%Y%m%d}"
 
 
+# ── Simulación de pedidos (evaluación de tesis) ──────────────────────────────
+# Secuencia en memoria por proceso; el ID simulado nunca se escribe en Turso.
+_SECUENCIA_SIMULADA = itertools.count(1)
+_CANDADO_SIMULADO = threading.Lock()
+
+
+def _factura_simulada(fecha: datetime | None = None) -> str:
+    fecha = fecha or datetime.now(_ZONA_ECUADOR)
+    with _CANDADO_SIMULADO:
+        secuencia = next(_SECUENCIA_SIMULADA)
+    return f"NGSIM{fecha:%Y%m%d}{secuencia:05d}"
+
+
 async def _contar_facturas(prefijo: str) -> int:
     filas = await _consultar(
         "SELECT COUNT(*) AS total FROM facturas WHERE id LIKE ?",
@@ -263,6 +280,14 @@ async def confirmar_pedido(items: list[dict], subtotal: float, descuento: float,
     """
     if not items:
         raise ValueError("El pedido no tiene productos.")
+    if EVAL_SIMULAR_PEDIDO:
+        factura_id = _factura_simulada(fecha)
+        logger.info(
+            "Venta DB | SIMULACIÓN de pedido (EVAL_SIMULAR_PEDIDO=1) | "
+            "factura=%s | items=%d | sin escritura en Turso",
+            factura_id, len(items))
+        return {"factura_id": factura_id, "cliente_id": -1,
+                "pin": str(pin), "simulado": True}
     prefijo = _prefijo_factura(fecha)
     total_dia = await _contar_facturas(prefijo)
     factura_id = f"{prefijo}{total_dia + 1:05d}"

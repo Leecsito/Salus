@@ -2,12 +2,15 @@ from flask import Flask, render_template, request, jsonify, session
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from werkzeug.exceptions import HTTPException
+import asyncio
+import hmac
 import logging
 import os
 import time
 
-from core.config import SECRET_KEY, validar_config
+from core.config import SECRET_KEY, LOGS_TOKEN, validar_config
 from core.logs import buffer_logs, configurar_logging, recortar
+from core.salud import ping_turso
 from core.sesion import compactar_historial
 import flujo
 
@@ -53,6 +56,17 @@ def _iniciar_sesion():
     session['historial'] = []
     session['_v'] = VERSION_SESION
 
+
+def _logs_autorizado() -> bool:
+    """Si LOGS_TOKEN está definido, exige ?token= o X-Logs-Token."""
+    if not LOGS_TOKEN:
+        return True
+    enviado = (request.args.get("token")
+               or request.headers.get("X-Logs-Token")
+               or "")
+    return hmac.compare_digest(enviado.encode("utf-8"),
+                               str(LOGS_TOKEN).encode("utf-8"))
+
 # ── Handlers globales de error: SIEMPRE devuelven JSON, nunca HTML ──────────
 @app.errorhandler(404)
 def not_found(e):
@@ -79,6 +93,22 @@ def index():
     if not _sesion_valida():
         _iniciar_sesion()
     return render_template("index.html")
+
+@app.route("/api/health")
+@limiter.exempt
+def health():
+    """
+    Endpoint de salud para Render/monitores. No llama a Groq.
+    Sin `deep`: responde de inmediato. Con `?deep=1`: SELECT 1 a Turso.
+    """
+    if request.args.get("deep", "").strip().lower() in {"1", "true", "si", "sí"}:
+        try:
+            asyncio.run(ping_turso())
+        except Exception as e:
+            logger.warning("Health deep | Turso no responde: %s", e)
+            return jsonify({"status": "degradado", "turso": "error"}), 503
+        return jsonify({"status": "ok", "turso": "ok"})
+    return jsonify({"status": "ok"})
 
 @app.route("/api/chat", methods=["POST"])
 @limiter.limit("30 per minute;500 per day")
@@ -139,7 +169,10 @@ def chat():
 @app.route("/api/logs")
 @limiter.limit("60 per minute")
 def ver_logs():
-    """Expone las últimas entradas del buffer de logs para el panel de depuración (sin token)."""
+    """Expone las últimas entradas del buffer de logs para el panel de depuración."""
+    if not _logs_autorizado():
+        logger.warning("Acceso a /api/logs rechazado: token inválido o ausente")
+        return jsonify({"respuesta": "Token de logs requerido o inválido."}), 401
     limite_arg = request.args.get("limit", "100")
     limite = int(limite_arg) if limite_arg.isdigit() else 100
     limite = max(1, min(limite, 500))
@@ -150,6 +183,9 @@ def ver_logs():
 @limiter.limit("10 per minute")
 def limpiar_logs():
     """Vacía el buffer de logs del servidor (botón Limpiar del panel)."""
+    if not _logs_autorizado():
+        logger.warning("Acceso a /api/logs/clear rechazado: token inválido o ausente")
+        return jsonify({"respuesta": "Token de logs requerido o inválido."}), 401
     logger.info("🧹 Buffer de logs vaciado por el usuario")
     buffer_logs.limpiar()
     return jsonify({"status": "ok"})

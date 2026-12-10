@@ -130,6 +130,28 @@ document.addEventListener('DOMContentLoaded', () => {
 
     let logTimer = null;
     let ultimasEntradas = [];
+    // Token de LOGS_TOKEN: se pide una vez y se conserva solo en memoria.
+    let logsToken = '';
+
+    async function fetchLogs(url, opciones = {}) {
+        const opcionesConToken = {
+            ...opciones,
+            headers: { ...(opciones.headers || {}) }
+        };
+        if (logsToken) {
+            opcionesConToken.headers['X-Logs-Token'] = logsToken;
+        }
+        let respuesta = await fetch(url, opcionesConToken);
+        if (respuesta.status === 401) {
+            const token = window.prompt('Este panel requiere token (LOGS_TOKEN):');
+            if (token && token.trim()) {
+                logsToken = token.trim();
+                opcionesConToken.headers['X-Logs-Token'] = logsToken;
+                respuesta = await fetch(url, opcionesConToken);
+            }
+        }
+        return respuesta;
+    }
 
     function crearCelda(clase, texto) {
         const celda = document.createElement('span');
@@ -172,7 +194,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     async function cargarLogs() {
         try {
-            const respuesta = await fetch('/api/logs?limit=200');
+            const respuesta = await fetchLogs('/api/logs?limit=200');
             const datos = await respuesta.json();
             if (respuesta.ok) {
                 logStatus.textContent = 'en vivo';
@@ -218,7 +240,7 @@ document.addEventListener('DOMContentLoaded', () => {
     logClear.addEventListener('click', async () => {
         const textoOriginal = logClear.textContent;
         try {
-            await fetch('/api/logs/clear', { method: 'POST' });
+            await fetchLogs('/api/logs/clear', { method: 'POST' });
             renderAviso('Logs vaciados.');
             logClear.textContent = 'Limpiado ✓';
             setTimeout(() => { logClear.textContent = textoOriginal; }, 1200);

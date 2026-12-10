@@ -15,13 +15,17 @@ import logging
 import time
 from groq import Groq, APIError
 
-from core.config import API_KEYS, MODELO
+from core.config import API_KEYS, MODELO, GROQ_BASE_URL
 from core.logs import mascara_key
 
 logger = logging.getLogger("salus.groq")
 
 def obtener_cliente(indice_key: int) -> Groq:
-    return Groq(api_key=API_KEYS[indice_key], max_retries=0)
+    opciones = {"api_key": API_KEYS[indice_key], "max_retries": 0}
+    if GROQ_BASE_URL:
+        # Solo en pruebas de tolerancia: apunta el SDK a un mock local.
+        opciones["base_url"] = GROQ_BASE_URL
+    return Groq(**opciones)
 
 def es_limite_diario(error: Exception) -> bool:
     """True si el 429 es por límite de tokens por día (TPD): reintentar no ayuda."""

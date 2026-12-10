@@ -86,6 +86,17 @@ TURSO_TOKEN_ESCRITURA: str = (os.environ.get("TURSO_AUTH_TOKEN")
                               or os.environ.get("TURSO_TOKEN_ESCRITURA")
                               or TURSO_TOKEN)
 
+# ── Evaluación de tesis (Fase 6) ──────────────────────────────────────────────
+# Simula la confirmación de pedidos: no escribe en Turso y devuelve un ID
+# NGSIM + fecha + secuencia. Solo para la evaluación; apagado por defecto.
+EVAL_SIMULAR_PEDIDO: bool = _leer_bool("EVAL_SIMULAR_PEDIDO")
+# Token opcional para /api/logs y /api/logs/clear. Si está vacío, el panel
+# sigue abierto como antes (comportamiento de desarrollo).
+LOGS_TOKEN: str = os.environ.get("LOGS_TOKEN", "")
+# Base URL alternativa del SDK de Groq. Solo se usa en las pruebas de
+# tolerancia a fallos para apuntar a un mock local; vacío = API oficial.
+GROQ_BASE_URL: str = os.environ.get("GROQ_BASE_URL", "")
+
 # ── Flask ─────────────────────────────────────────────────────────────────────
 # Sin default inseguro: es obligatoria (ver validar_config).
 SECRET_KEY: str = os.environ.get("SECRET_KEY", "")
