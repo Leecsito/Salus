@@ -10,6 +10,7 @@ from atencion import atencion
 from core import kb as core_kb
 from producto import kb as producto_kb
 from producto import producto
+from scripts import kb_migracion as mig
 
 
 def _producto(nombre, producto_id, stock=10, oculto=0, precio=1.0):
@@ -159,17 +160,26 @@ class RankingKbTest(_BaseKbSQLite):
         self._producto("Principal Prioridad 1", 2)
         self._producto("Apoyo Prioridad 1", 3)
         self._producto("Principal Prioridad 2", 4)
+        self._producto("Previo Prioridad Alta", 5)
         self._relacion(1, 1, "principal", 10, "negocio", 1)
         self._relacion(2, 1, "principal", 1, "ficha", 0)
         self._relacion(3, 1, "apoyo", 1, "ficha", 0)
         self._relacion(4, 1, "principal", 2, "ficha", 0)
+        self._relacion(5, 1, "principal", 999, "tratamiento_previo", 0)
 
-    def test_orden_verificado_rol_prioridad_stock(self):
+    def test_orden_verificado_fuente_rol_prioridad_stock(self):
         productos, condiciones = self._buscar("gastritis")
         self.assertEqual([p["nombre"] for p in productos],
-                         ["Verificado", "Principal Prioridad 1",
-                          "Principal Prioridad 2", "Apoyo Prioridad 1"])
+                         ["Verificado", "Principal Prioridad 2",
+                          "Principal Prioridad 1", "Apoyo Prioridad 1",
+                          "Previo Prioridad Alta"])
         self.assertEqual(condiciones[0]["nombre"], "Gastritis")
+
+    def test_tratamiento_previo_nunca_gana_a_ficha(self):
+        productos, _ = self._buscar("gastritis")
+        nombres = [p["nombre"] for p in productos]
+        self.assertLess(nombres.index("Apoyo Prioridad 1"),
+                        nombres.index("Previo Prioridad Alta"))
 
     def test_sin_alias_devuelve_vacio(self):
         productos, condiciones = self._buscar("una consulta sin condición")
@@ -221,6 +231,91 @@ class NicturiaKbTest(_BaseKbSQLite):
         self.assertEqual([p["nombre"] for p in productos], ["Thera Prost"])
         self.assertEqual(productos[0]["_kb_grupo"], "inferido")
         self.assertIn("nicturia", [c["nombre"] for c in condiciones])
+
+
+class FusionYFrasesTest(unittest.TestCase):
+    def test_fusion_mueve_alias_y_conserva_metadatos(self):
+        condiciones = {
+            "fatiga": {"nombre": "fatiga", "nombre_norm": "fatiga",
+                       "tipo": "sintoma", "area": None, "cie10": None,
+                       "enfermedad_id": None, "sintoma_id": 29},
+            "fatiga cronica": {"nombre": "Fatiga Crónica",
+                               "nombre_norm": "fatiga cronica",
+                               "tipo": "enfermedad", "area": "Estrés",
+                               "cie10": None, "enfermedad_id": 51,
+                               "sintoma_id": 195},
+            "anemia": {"nombre": "Anemia", "nombre_norm": "anemia",
+                       "tipo": "enfermedad", "area": None, "cie10": None,
+                       "enfermedad_id": 115, "sintoma_id": None},
+            "anemia y fatiga": {"nombre": "anemia y fatiga",
+                                "nombre_norm": "anemia y fatiga",
+                                "tipo": "sintoma", "area": None, "cie10": None,
+                                "enfermedad_id": None, "sintoma_id": 8},
+        }
+        aliases = {
+            "fatiga": [{"alias": "fatiga", "alias_norm": "fatiga"}],
+            "fatiga cronica": [{"alias": "Fatiga Crónica",
+                                "alias_norm": "fatiga cronica"}],
+            "anemia": [{"alias": "Anemia", "alias_norm": "anemia"}],
+            "anemia y fatiga": [
+                {"alias": "anemia", "alias_norm": "anemia"},
+                {"alias": "anemia y fatiga", "alias_norm": "anemia y fatiga"},
+            ],
+        }
+        mig._fusionar_condiciones(condiciones, aliases,
+                                  {"enfermedad_sintoma": [[2, 8]]})
+        self.assertNotIn("fatiga cronica", condiciones)
+        self.assertNotIn("anemia y fatiga", condiciones)
+        self.assertIn("anemia", condiciones)
+        self.assertEqual(condiciones["fatiga"]["enfermedad_id"], 51)
+        normas = {a["alias_norm"] for a in aliases["fatiga"]}
+        self.assertIn("fatiga cronica", normas)
+        self.assertIn("anemia y fatiga", normas)
+        self.assertNotIn("anemia", normas)
+
+    def test_frases_excluidas_no_justifican_relacion(self):
+        texto = mig.normalizar(
+            "Aporta vitaminas y minerales que complementan una alimentación "
+            "equilibrada. Ayuda a la gastritis.")
+        limpio = mig._sin_frases_relleno(texto)
+        self.assertNotIn("vitaminas", limpio)
+        self.assertIn("gastritis", limpio)
+
+    def test_rol_por_primera_oracion(self):
+        producto = {"nombre": "Strestop Gotas 60 ml",
+                    "para": "Para adultos, combina valeriana y es "
+                            "coadyuvante en síntomas de estrés y nerviosismo. "
+                            "Otra frase."}
+        self.assertEqual(
+            mig._rol_ficha(producto, [{"alias": "estrés",
+                                       "alias_norm": "estres"}]),
+            "principal")
+        generico = {"nombre": "Producto X",
+                    "para": "Aporta vitaminas y minerales. Ayuda al estrés."}
+        self.assertEqual(
+            mig._rol_ficha(generico, [{"alias": "estrés",
+                                       "alias_norm": "estres"}]),
+            "apoyo")
+        self.assertEqual(
+            mig._primera_oracion("Primera frase. Segunda frase."),
+            "Primera frase.")
+
+
+class FavioPrioridadTest(_BaseKbSQLite):
+    def setUp(self):
+        super().setUp()
+        self._condicion(1, "Gastritis", "enfermedad")
+        self._alias(1, "gastritis")
+        self._producto("Gastriten Gotas 60ml", 277)
+        self._producto("Digestyc 30 Sobres", 639)
+        self._relacion(277, 1, "principal", 10, "negocio", 1)
+        self._relacion(639, 1, "apoyo", 5, "negocio", 1)
+
+    def test_gastriten_gana_a_digestyc(self):
+        productos, _ = self._buscar("gastritis")
+        nombres = [p["nombre"] for p in productos]
+        self.assertLess(nombres.index("Gastriten Gotas 60ml"),
+                        nombres.index("Digestyc 30 Sobres"))
 
 
 class FlagKbTest(unittest.TestCase):

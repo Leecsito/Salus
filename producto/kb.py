@@ -85,8 +85,15 @@ async def _productos_de_condiciones(condiciones: list[int], grupo: str,
       {filtro_prueba}{_filtro_ocultos()}
     ORDER BY
         pc.verificado DESC,
+        CASE pc.fuente
+            WHEN 'negocio' THEN 0
+            WHEN 'ficha' THEN 1
+            WHEN 'fabricante' THEN 2
+            WHEN 'tratamiento_previo' THEN 3
+            ELSE 4
+        END,
         CASE pc.rol WHEN 'principal' THEN 0 ELSE 1 END,
-        pc.prioridad ASC,
+        pc.prioridad DESC,
         CASE WHEN p.stock > 0 THEN 0 ELSE 1 END,
         p.nombre_producto ASC
     LIMIT ?

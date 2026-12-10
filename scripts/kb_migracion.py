@@ -47,6 +47,147 @@ load_dotenv(RAIZ / ".env")
 DESCARGAS = Path.home() / "Downloads"
 MAX_RELACIONES_FICHA = 10
 
+# Enfermedades cuyos productos de tratamiento conservan la relación de negocio
+# verificada. El resto pasa a tratamiento_previo (no compite con la ficha).
+ENFERMEDADES_NEGOCIO = {8, 77}
+FUENTE_ORDEN = {"negocio": 0, "ficha": 1, "fabricante": 2,
+                "tratamiento_previo": 3}
+
+# Frases de relleno idénticas en 3+ fichas que no justifican una relación.
+# Se eliminan del texto ANTES de buscar condiciones; no se tocan las fichas.
+FRASES_RELLENO_EXCLUIDAS = (
+    "Aporta vitaminas y minerales que complementan una alimentación equilibrada.",
+    "Aporta antioxidantes que acompañan la protección celular frente al estrés oxidativo.",
+    "Acompaña la higiene y el cuidado diario.",
+    "Aceite para incorporar a una alimentación equilibrada.",
+    "Acompaña el bienestar general dentro de una rutina saludable.",
+    "Acompaña la energía y el rendimiento dentro de una rutina saludable.",
+    "Apoya la depuración del organismo y la sensación de ligereza.",
+    "Acompaña el cuidado de la piel y las articulaciones.",
+    "Alternativa para endulzar dentro de una alimentación equilibrada.",
+    "Acompaña una rutina de control de peso dentro de una alimentación equilibrada.",
+    "Acompaña la calma y el equilibrio dentro de una rutina saludable.",
+    "Acompaña el bienestar masculino dentro de una rutina saludable.",
+    "Acompaña el bienestar femenino dentro de una rutina saludable.",
+    "Acompaña el bienestar respiratorio y la garganta.",
+    "Acompaña el bienestar digestivo.",
+    "Acompaña el cuidado de la piel.",
+    "Aceite para hidratar y nutrir la piel.",
+    "Aceite para nutrir el cabello y el cuero cabelludo.",
+)
+
+# Fusiones de condiciones por nombre_norm. "anemia y fatiga" se agrega de
+# forma dinámica solo si NO está ligada a la enfermedad Anemia (115).
+FUSIONES_CONDICIONES = {
+    "dolor en los articulaciones": "dolor en las articulaciones",
+    "fatiga cronica": "fatiga",
+    "fatiga cronica y debilidad": "fatiga",
+    "fatiga extremada": "fatiga",
+    "sentido de fatiga persistente": "fatiga",
+    "fatiga excesiva": "fatiga",
+    "fatiga extrema": "fatiga",
+    "fatiga general": "fatiga",
+    "fatiga intensa": "fatiga",
+    "fatiga y debilidad": "fatiga",
+}
+
+# Relaciones de tratamiento_previo que no corresponden al producto y que
+# hicieron aparecer Thera Prost en consultas ajenas a próstata/orina.
+RELACIONES_PREVIAS_EXCLUIDAS = {
+    (232, "ateroma"),
+    (232, "calculos renales litiasis"),
+    (232, "dispareunia"),
+    (232, "enfermedad de los rinones"),
+    (232, "eritema solar agudo"),
+    (232, "uso de contraceptivos"),
+    (232, "varices esofagicas"),
+}
+
+
+def _fusiones(fuentes) -> dict:
+    fusiones = dict(FUSIONES_CONDICIONES)
+    ligado_anemia = any(
+        int(fila[0]) == 115 and int(fila[1]) == 8
+        for fila in fuentes["enfermedad_sintoma"]
+    )
+    if not ligado_anemia:
+        fusiones["anemia y fatiga"] = "fatiga"
+    return fusiones
+
+
+def _primera_oracion(texto: str) -> str:
+    """Primera oración de la ficha (corta en . ! ? ; :)."""
+    partes = re.split(r"(?<=[.!?;:])\s+", (texto or "").strip(), maxsplit=1)
+    return partes[0] if partes else (texto or "")
+
+
+def _rol_ficha(producto: dict, aliases: list[dict]) -> str:
+    """Principal si la condición/alias está en el nombre o primera oración."""
+    nombre_norm = normalizar(producto.get("nombre") or "")
+    primera_norm = normalizar(_primera_oracion(producto.get("para") or ""))
+    for alias in aliases:
+        alias_norm = alias["alias_norm"]
+        if (_frase_en(nombre_norm, alias_norm)
+                or _frase_en(primera_norm, alias_norm)):
+            return "principal"
+    return "apoyo"
+
+
+def _rol_prioridad_negocio(enfermedad_id: int, producto_id: int) -> tuple[str, int]:
+    """Roles de Favio para Gastritis (8) y Prostatitis (77)."""
+    if int(enfermedad_id) == 8 and int(producto_id) in (581, 639):
+        return "apoyo", 5
+    return "principal", 10
+
+
+def _sin_frases_relleno(texto_norm: str) -> str:
+    for frase in FRASES_RELLENO_EXCLUIDAS:
+        texto_norm = texto_norm.replace(normalizar(frase), " ")
+    return re.sub(r"\s+", " ", texto_norm).strip()
+
+
+def _elegir_relacion(relaciones: dict, candidato: dict) -> None:
+    """Conserva la mejor relación por PK (producto, condición)."""
+    llave = (int(candidato["producto_id"]), candidato["clave"])
+    actual = relaciones.get(llave)
+    if actual is None:
+        relaciones[llave] = candidato
+        return
+
+    def peso(rel):
+        return (
+            int(rel["verificado"]),
+            -FUENTE_ORDEN.get(rel["fuente"], 9),
+            0 if rel["rol"] == "principal" else 1,
+            int(rel["prioridad"]),
+        )
+
+    if peso(candidato) > peso(actual):
+        relaciones[llave] = candidato
+
+
+def _fusionar_condiciones(condiciones: dict, aliases: dict, fuentes) -> None:
+    """Mueve alias/metadatos de las condiciones duplicadas a la condición final."""
+    for origen, destino in _fusiones(fuentes).items():
+        if origen not in condiciones or destino not in condiciones:
+            continue
+        fuente = condiciones[origen]
+        objetivo = condiciones[destino]
+        for campo in ("area", "cie10", "enfermedad_id", "sintoma_id"):
+            if objetivo.get(campo) is None and fuente.get(campo) is not None:
+                objetivo[campo] = fuente[campo]
+        nombres_restantes = {k for k in condiciones if k not in (origen, destino)}
+        existentes = {a["alias_norm"] for a in aliases.get(destino, [])}
+        for alias in aliases.get(origen, []):
+            norm = alias["alias_norm"]
+            if not norm or norm in existentes or norm in nombres_restantes:
+                continue
+            aliases.setdefault(destino, []).append(alias)
+            existentes.add(norm)
+        del condiciones[origen]
+        aliases.pop(origen, None)
+
+
 ESQUEMA = [
     """CREATE TABLE IF NOT EXISTS kb_condiciones (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -71,7 +212,7 @@ ESQUEMA = [
         condicion_id INTEGER NOT NULL,
         rol TEXT NOT NULL CHECK(rol IN ('principal','apoyo')),
         prioridad INTEGER NOT NULL DEFAULT 100,
-        fuente TEXT NOT NULL CHECK(fuente IN ('negocio','ficha','fabricante')),
+        fuente TEXT NOT NULL CHECK(fuente IN ('negocio','ficha','fabricante','tratamiento_previo')),
         verificado INTEGER NOT NULL DEFAULT 0 CHECK(verificado IN (0,1)),
         nota TEXT,
         PRIMARY KEY(producto_id, condicion_id)
@@ -376,6 +517,8 @@ def _construir(fuentes):
             for norm, texto in nombres.items() if norm
         ]
 
+    _fusionar_condiciones(condiciones, aliases, fuentes)
+
     # Relaciones.
     relaciones = {}
     tratamientos = {int(f[0]): {"nombre": f[1], "enfermedad_id": f[2]}
@@ -394,20 +537,26 @@ def _construir(fuentes):
         clave = condicion_por_enfermedad.get(int(enfermedad_id))
         if not clave:
             continue
-        relaciones[(int(producto_id), clave)] = {
+        if (int(producto_id), clave) in RELACIONES_PREVIAS_EXCLUIDAS:
+            continue
+        es_negocio = int(enfermedad_id) in ENFERMEDADES_NEGOCIO
+        rol, prioridad = _rol_prioridad_negocio(int(enfermedad_id), int(producto_id))
+        _elegir_relacion(relaciones, {
             "producto_id": int(producto_id),
             "clave": clave,
-            "rol": "principal",
-            "prioridad": 10,
-            "fuente": "negocio",
-            "verificado": 1,
-            "nota": f"tratamiento: {tratamiento.get('nombre', '')}",
-        }
+            "rol": rol,
+            "prioridad": prioridad,
+            "fuente": "negocio" if es_negocio else "tratamiento_previo",
+            "verificado": 1 if es_negocio else 0,
+            "nota": (f"tratamiento: {tratamiento.get('nombre', '')}"
+                     if es_negocio else
+                     f"tratamiento previo: {tratamiento.get('nombre', '')}"),
+        })
 
     productos = {int(f[0]): {"nombre": f[1], "para": f[2] or ""}
                  for f in fuentes["productos"]}
     for producto_id, producto in productos.items():
-        para_norm = normalizar(producto["para"])
+        para_norm = _sin_frases_relleno(normalizar(producto["para"]))
         if not para_norm:
             continue
         encontrados = []
@@ -426,16 +575,13 @@ def _construir(fuentes):
                 prioridad_tipo = 0 if condicion["tipo"] in ("enfermedad", "sintoma") else 1
                 encontrados.append(((prioridad_tipo,) + mejor[0], clave, mejor[1]))
         encontrados.sort(key=lambda item: (item[0], item[1]))
-        for indice, (_, clave, alias) in enumerate(
-                encontrados[:MAX_RELACIONES_FICHA]):
-            llave = (producto_id, clave)
-            if llave in relaciones:
-                continue
-            condicion = condiciones[clave]
-            rol = "principal" if indice == 0 else "apoyo"
-            prioridad = (100 if rol == "principal" else 500) + indice
+        for _, clave, alias in encontrados[:MAX_RELACIONES_FICHA]:
+            rol = _rol_ficha(producto, aliases.get(clave, []))
+            if clave == "estrenimiento" and producto_id in (581, 639):
+                rol = "principal"
+            prioridad = 10 if rol == "principal" else 5
             frase = _frase_de_ficha(producto["para"], alias)
-            relaciones[llave] = {
+            _elegir_relacion(relaciones, {
                 "producto_id": producto_id,
                 "clave": clave,
                 "rol": rol,
@@ -443,7 +589,7 @@ def _construir(fuentes):
                 "fuente": "ficha",
                 "verificado": 0,
                 "nota": f"ficha: {frase}",
-            }
+            })
 
     return condiciones, aliases, relaciones, productos
 
