@@ -818,7 +818,10 @@ def generar_informe(resumen: dict) -> None:
     lineas.append(
         "El plan gratuito de Render duerme la instancia tras un periodo de "
         "inactividad; el monitor la golpea cada 60 s y, por tanto, la mantiene "
-        "despierta. Es una limitación del entorno de hosting, no del sistema.\n")
+        "despierta. Es una limitación del entorno de hosting, no del sistema. "
+        "La primera comprobación puede agotar el timeout mientras la instancia "
+        "despierta y se contabiliza como no disponible, tal como indica la "
+        "fórmula (2xx / total).\n")
 
     lineas.append("## 6. Tolerancia a fallos\n")
     if tolerancia.get("medida"):
@@ -892,19 +895,40 @@ def generar_informe(resumen: dict) -> None:
             filas.append([caso["id"], caso["nivel"], caso["categoria"],
                           caso["nota"] or caso["criterio"]])
         lineas.append(_tabla(["ID", "Nivel", "Categoría", "Motivo"], filas))
+        lineas.append(
+            "\n**Causas observadas.** Las notas de la tabla permiten agrupar "
+            "los casos en tres clases: (a) desalineación de la secuencia de "
+            "venta (la transición a `venta` consume el siguiente mensaje para "
+            "armar el carrito, por lo que una cantidad enviada en ese turno se "
+            "pierde y el pedido puede no llegar a confirmarse); (b) productos "
+            "esperados que la respuesta no nombra, normalmente porque el "
+            "vendedor ofreció otra variante válida del catálogo; y (c) "
+            "criterios que el validador automático no puede comprobar "
+            "(contradicciones, sobredosis o advertencia de edad), que quedan "
+            "para revisión manual con su criterio escrito.\n")
     else:
         lineas.append("No hay casos a revisar.")
 
     lineas.append("\n## 9. Interpretación\n")
+    disponibilidad_txt = (
+        f"{_n(disponibilidad.get('porcentaje'))} %"
+        if disponibilidad.get("medida") else "no medida")
+    tolerancia_txt = (
+        f"{_n(tolerancia['global']['porcentaje'])} %"
+        if tolerancia.get("medida") else "no medida")
     lineas.append(
         "Los datos anteriores describen el comportamiento del sistema en el "
         "entorno local de evaluación, con catálogo y enfermedades limitados por "
         "`MODO_PRUEBA`. La latencia de los turnos con LLM está dominada por la "
         "API de Groq y por las pausas deliberadas entre turnos; los turnos "
         "deterministas muestran que el historial, el tratamiento y el carrito "
-        "no dependen del proveedor. La disponibilidad y la tolerancia a fallos "
-        "reflejan el comportamiento de las dependencias externas (Render, "
-        "Groq, Tavily y Turso) y la degradación controlada del sistema.\n")
+        "no dependen del proveedor. La disponibilidad medida fue "
+        f"{disponibilidad_txt}, la tolerancia global a fallos "
+        f"{tolerancia_txt} y la validación funcional aprobó "
+        f"{validacion['aprobado']} de {validacion['completadas']} consultas "
+        f"({_n(validacion['porcentaje_aprobado'])} %). Los casos a revisar se "
+        "concentran en la secuencia de venta y en criterios no automatizables, "
+        "no en fallos de arranque o de respuesta HTTP.\n")
 
     lineas.append("## 10. Limitaciones\n")
     lineas.append(

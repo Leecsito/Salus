@@ -147,6 +147,8 @@ def ejecutar_escenario(nombre: str, puerto: int, env_extra: dict,
                        consulta_resiliencia: dict | None = None,
                        catalogo: dict | None = None) -> list[dict]:
     ruta_log = DIR_RESULTADOS / f"servidor_{nombre}.log"
+    if ruta_log.exists():
+        ruta_log.unlink()
     proceso, archivo_log, base_url = lanzar_servidor(
         puerto, ruta_log, extra_env=env_extra)
     filas = []

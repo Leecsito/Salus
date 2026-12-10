@@ -87,24 +87,24 @@ Salus/
 ├── templates/
 │   └── index.html               # Interfaz web del chat
 │
-└── static/
-    ├── style.css                # Estilos (tema verde, burbujas, animaciones)
-    └── script.js                # Lógica cliente: Fetch API, indicador de escritura, reset
-
-eval/                            # Evaluación de tesis (Fase 6, ISO/IEC 25010)
-├── simulador.py                 # 100 consultas: latencia, recursos y validación
-├── monitor_disponibilidad.py    # Monitor de Render cada 60 s (máx. 8 h)
-├── tolerancia.py                # Fallos controlados: keys, 429, Tavily y Turso
-├── recuperacion.py              # Reinicio del servidor y corte/restauración de Turso
-├── analisis.py                  # resumen.json, tablas.xlsx, gráficos e informe
-├── comun.py                     # Utilidades compartidas (CSV, servidor, validación)
-├── mock_groq.py                 # Mock local de Groq para pruebas de fiabilidad
-├── consultas_100.json           # 100 consultas (35 bajo / 35 medio / 30 alto)
-├── requirements-eval.txt        # psutil, matplotlib, openpyxl y waitress
-├── CHECKLIST_DESPLIEGUE.md      # Estado de los puntos de despliegue
-├── PROGRESO.md                  # Bitácora de la ejecución nocturna
-├── INFORME_RESULTADOS.md        # Capítulo de resultados generado desde los CSV
-└── resultados/                  # CSV, resumen.json, tablas.xlsx y PNG generados
+├── static/
+│   ├── style.css                # Estilos (tema verde, burbujas, animaciones)
+│   └── script.js                # Lógica cliente: Fetch API, indicador de escritura, reset
+│
+└── eval/                        # Evaluación de tesis (Fase 6, ISO/IEC 25010)
+    ├── simulador.py             # 100 consultas: latencia, recursos y validación
+    ├── monitor_disponibilidad.py# Monitor de Render cada 60 s (máx. 8 h)
+    ├── tolerancia.py            # Fallos controlados: keys, 429, Tavily y Turso
+    ├── recuperacion.py          # Reinicio del servidor y corte/restauración de Turso
+    ├── analisis.py              # resumen.json, tablas.xlsx, gráficos e informe
+    ├── comun.py                 # Utilidades compartidas (CSV, servidor, validación)
+    ├── mock_groq.py             # Mock local de Groq para pruebas de fiabilidad
+    ├── consultas_100.json       # 100 consultas (35 bajo / 35 medio / 30 alto)
+    ├── requirements-eval.txt    # psutil, matplotlib, openpyxl y waitress
+    ├── CHECKLIST_DESPLIEGUE.md  # Estado de los puntos de despliegue
+    ├── PROGRESO.md              # Bitácora de la ejecución nocturna
+    ├── INFORME_RESULTADOS.md    # Capítulo de resultados generado desde los CSV
+    └── resultados/              # CSV, resumen.json, tablas.xlsx y PNG generados
 ```
 
 > Cada paquete (`core/`, `saludo/`, `atencion/`, `asesoria/`, `producto/`, `tratamiento/`, `venta/`, `historial/`) incluye un `__init__.py` vacío.

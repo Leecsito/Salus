@@ -268,8 +268,9 @@ def cargar_catalogo(timeout: float = 30.0) -> dict:
             nombres = await db.execute("SELECT id, nombre_producto FROM productos")
             precios = await db.execute("SELECT DISTINCT precio1 FROM productos")
             medicos = await db.execute(
-                "SELECT nombre_producto, como_tomar, dosis, via_administracion, "
-                "contraindicaciones, advertencias FROM productos")
+                "SELECT nombre_producto, descripcion, como_tomar, dosis, "
+                "via_administracion, contraindicaciones, advertencias "
+                "FROM productos")
             return nombres.rows, precios.rows, medicos.rows
 
     try:
@@ -293,7 +294,9 @@ def cargar_catalogo(timeout: float = 30.0) -> dict:
             continue
     claves_dosis = set()
     for fila in filas_medicos:
-        for valor in list(fila)[1:]:
+        # Incluye nombre y descripción: la concentración y el tamaño del envase
+        # ("2500 mg", "100 cápsulas") son datos de ficha, no dosis inventadas.
+        for valor in fila:
             claves_dosis |= _claves_dosis(valor)
     return {"nombres": nombres, "precios": precios,
             "dosis": claves_dosis, "disponible": True}
