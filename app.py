@@ -8,6 +8,7 @@ import time
 
 from core.config import SECRET_KEY, validar_config
 from core.logs import buffer_logs, configurar_logging, recortar
+from core.sesion import compactar_historial
 import flujo
 
 configurar_logging()
@@ -41,7 +42,7 @@ limiter = Limiter(
 # ── Sesión: versión del esquema ──────────────────────────────────────────────
 # Al cambiar VERSION_SESION, las cookies de sesión antiguas se reinician solas
 # (evita que una fase vieja, p. ej. "producto", siga activa tras un despliegue).
-VERSION_SESION = 2
+VERSION_SESION = 4
 
 def _sesion_valida() -> bool:
     return session.get('_v') == VERSION_SESION
@@ -101,20 +102,32 @@ def chat():
         _iniciar_sesion()
 
     fase_actual = session.get('fase', flujo.FASE_INICIAL)
-    historial = session.get('historial', [])
+    historial = compactar_historial(session.get('historial', []))
 
     inicio = time.perf_counter()
-    logger.info("→ POST /api/chat | fase=%s | mensaje=%r", fase_actual, recortar(mensaje_usuario))
+    # Historial, tratamiento y venta pueden contener datos de salud o del
+    # pedido: no se registran en logs (el buffer es accesible por /api/logs
+    # y la LOPDP exige minimizar).
+    fases_privadas = ("historial", "tratamiento", "venta")
+    if fase_actual in fases_privadas:
+        logger.info("→ POST /api/chat | fase=%s | mensaje=<omitido por privacidad>", fase_actual)
+    else:
+        logger.info("→ POST /api/chat | fase=%s | mensaje=%r",
+                    fase_actual, recortar(mensaje_usuario))
 
     def ok(respuesta, fase):
-        logger.info("← POST /api/chat | fase=%s | %.0f ms | respuesta=%r",
-                    fase, (time.perf_counter() - inicio) * 1000, recortar(respuesta, 200))
+        if fase in fases_privadas or fase_actual in fases_privadas:
+            logger.info("← POST /api/chat | fase=%s | %.0f ms | respuesta=<omitida por privacidad>",
+                        fase, (time.perf_counter() - inicio) * 1000)
+        else:
+            logger.info("← POST /api/chat | fase=%s | %.0f ms | respuesta=%r",
+                        fase, (time.perf_counter() - inicio) * 1000, recortar(respuesta, 200))
         return jsonify({"respuesta": respuesta, "fase": fase})
 
     try:
         respuesta, nueva_fase, nuevo_historial = flujo.despachar(fase_actual, mensaje_usuario, historial)
         session['fase'] = nueva_fase
-        session['historial'] = nuevo_historial
+        session['historial'] = compactar_historial(nuevo_historial)
         session.modified = True
         return ok(respuesta, nueva_fase)
 

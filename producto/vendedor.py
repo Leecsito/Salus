@@ -9,6 +9,7 @@ conversacional, breve y natural (sin formato de ficha).
 import json
 import logging
 import re
+import unicodedata
 from core.groq_cliente import llamar_groq
 from core.logs import recortar
 
@@ -18,11 +19,9 @@ logger = logging.getLogger("salus.vendedor")
 # médicos viajan SOLO cuando el cliente pide un dato puntual (requiere_web):
 # así el chat no da dosis por iniciativa propia y el flujo normal conserva
 # espacio para más opciones en el prompt.
-CAMPOS_VENDEDOR = ("nombre", "marca", "descripcion", "para_que_sirve", "precio", "enlace")  # , "disponible"
+CAMPOS_VENDEDOR = ("nombre", "marca", "descripcion", "para_que_sirve", "precio", "enlace", "disponible")
 CAMPOS_MEDICOS = ("como_tomar", "dosis", "via_administracion",
                   "edad_recomendada", "contraindicaciones", "advertencias")
-## Verificación de stock pausada durante las pruebas de respuestas del LLM:
-## re-activar "disponible" aquí y la regla de no disponibilidad del prompt.
 
 # Los campos largos se recortan antes de enviarse al LLM (ahorro de tokens);
 # el "…" final indica que el dato viene truncado.
@@ -61,9 +60,221 @@ def _filtrar_enlaces(texto: str) -> tuple[str, int]:
     limpio = re.sub(r"[ \t]{2,}", " ", limpio)
     return limpio.strip(), eliminados
 
-## (pausado en pruebas) Regla de stock: "Si lo que pide no está disponible:
-## dilo con naturalidad y ofrece una alternativa de la lista (si la hay)."
-PROMPT_VENDEDOR = """Eres una persona real del equipo de Nature's Green (tienda de productos naturales) atendiendo el chat. Conversa de forma natural, cálida y breve (2 a 4 frases), como si hablaras en el mostrador.
+# Fichas de marketing genéricas: no sirven para afirmar un beneficio concreto.
+_FRASES_GENERICAS = ("calma y el equilibrio", "calma y equilibrio", "bienestar general")
+# Frases que prometen acciones que el chat no puede ejecutar.
+_PALABRAS_PROMESA = ("carrito", "reservar", "enviar", "agregar al", "añadir al")
+
+def _normalizar_texto(texto: str) -> str:
+    """Minúsculas, sin tildes y con espacios simples para comparar fichas."""
+    plano = "".join(c for c in unicodedata.normalize("NFKD", (texto or "").lower())
+                    if not unicodedata.combining(c))
+    return re.sub(r"\s+", " ", plano.replace("\u202f", " ").replace("\xa0", " ")).strip()
+
+
+def _es_pregunta_dato(mensaje: str) -> bool:
+    """True si el cliente pide un dato puntual de la ficha."""
+    plano = _normalizar_texto(mensaje)
+    return any(p in plano for p in (
+        "como se toma", "como tomarlo", "modo de uso", "dosis", "precio",
+        "cuanto cuesta", "cuanto vale", "contraindicaciones", "a que hora",
+        "cuantas al dia", "cuantas tomas", "antes de",
+    ))
+
+
+def _campo_dato(mensaje: str, producto: dict | None) -> str:
+    """Campo literal que responde la pregunta de dato, si existe en la ficha."""
+    if not producto:
+        return ""
+    plano = _normalizar_texto(mensaje)
+    if any(p in plano for p in ("precio", "cuanto cuesta", "cuanto vale")):
+        return str(producto.get("precio") or "")
+    if "contraindicaciones" in plano:
+        return str(producto.get("contraindicaciones") or producto.get("advertencias") or "")
+    if any(p in plano for p in ("dosis", "cuantas al dia", "cuantas tomas")):
+        return str(producto.get("dosis") or producto.get("como_tomar") or "")
+    return str(producto.get("como_tomar") or producto.get("dosis")
+               or producto.get("via_administracion") or "")
+
+
+def _producto_para_dato(resultados_db: list, termino: str) -> dict | None:
+    """Producto exacto del término o el primero de la lista."""
+    objetivo = _normalizar_texto(termino)
+    for producto in resultados_db:
+        if _normalizar_texto(producto.get("nombre") or "") == objetivo:
+            return producto
+    return resultados_db[0] if resultados_db else None
+
+
+def _asegurar_stock(texto: str, resultados_db: list) -> str:
+    """Tope duro: si todas las opciones están agotadas, no cerrar sin avisarlo."""
+    if not resultados_db or any(p.get("disponible") for p in resultados_db):
+        return texto
+    plano = _normalizar_texto(texto)
+    if any(frase in plano for frase in (
+            "no esta disponible", "no está disponible", "agotado", "sin stock",
+            "no hay stock", "no disponible")):
+        return texto
+    return f"{texto.rstrip()} No está disponible en este momento."
+
+
+def _completar_dato(texto: str, mensaje: str, resultados_db: list,
+                    termino: str) -> str:
+    """
+    Tope duro de datos médicos: si la respuesta no contiene el dato literal
+    pedido, lo añade al final. No reemplaza ni acorta lo que dijo el LLM.
+    """
+    if not _es_pregunta_dato(mensaje):
+        return texto
+    producto = _producto_para_dato(resultados_db, termino)
+    dato = _campo_dato(mensaje, producto)
+    if not dato:
+        return texto
+    dato_n = _normalizar_texto(dato)
+    fragmento = " ".join(dato_n.split()[:8])
+    if fragmento and fragmento not in _normalizar_texto(texto):
+        return f"{texto.rstrip()} {dato}".strip()
+    return texto
+
+
+def _productos_mencionados(texto: str, resultados_db: list) -> list:
+    """Nombres del catálogo mencionados en la respuesta (nombre, 3 palabras o slug)."""
+    texto_n = _normalizar_texto(texto)
+    encontrados = []
+    for producto in resultados_db:
+        nombre = _normalizar_texto(producto.get("nombre") or "")
+        if not nombre:
+            continue
+        claves = [nombre]
+        partes = nombre.split()
+        if len(partes) >= 3:
+            claves.append(" ".join(partes[:3]))
+        enlace = producto.get("enlace") or ""
+        if enlace:
+            slug = _normalizar_texto(enlace.rstrip("/").split("/")[-1].split("?")[0])
+            if slug:
+                claves.append(slug)
+        if any(clave and clave in texto_n for clave in claves):
+            if producto["nombre"] not in encontrados:
+                encontrados.append(producto["nombre"])
+    return encontrados
+
+def _es_ficha_generica(producto: dict, necesidad: str = "") -> bool:
+    """True si la ficha solo trae marketing genérico o 'estrés oxidativo' para estrés emocional."""
+    texto = _normalizar_texto(f"{producto.get('descripcion') or ''} {producto.get('para_que_sirve') or ''}")
+    if any(frase in texto for frase in _FRASES_GENERICAS):
+        return True
+    if "estres" in _normalizar_texto(necesidad) and "estres oxidativo" in texto:
+        return True
+    return False
+
+def _ficha_respalda_necesidad(producto: dict, necesidad: str) -> bool:
+    """True si la necesidad aparece literalmente en la ficha del producto."""
+    necesidad_n = _normalizar_texto(necesidad)
+    if not necesidad_n:
+        return True
+    ficha = _normalizar_texto(f"{producto.get('descripcion') or ''} {producto.get('para_que_sirve') or ''}")
+    return necesidad_n in ficha
+
+def _respuesta_solo_datos(resultados_db: list, necesidad: str = "") -> str:
+    """Respuesta neutra: nombre, precio y enlace; sin beneficios ni claims."""
+    candidatos = [p for p in resultados_db
+                  if _ficha_respalda_necesidad(p, necesidad)] or list(resultados_db)
+    disponibles = [p for p in candidatos if p.get("disponible")]
+    p = (disponibles or candidatos)[0] if candidatos else None
+    if not p:
+        return (f"No encontré opciones para {necesidad}. "
+                "¿Buscas otro producto o te ayudo con algo más?" if necesidad else
+                "No encontré ese producto en el catálogo. "
+                "¿Buscas otro producto o te ayudo con algo más?")
+    estado = "" if p.get("disponible", True) else "No está disponible en este momento. "
+    marca = f" de {p['marca']}" if p.get("marca") else ""
+    enlace = f" Puedes verlo aquí {p['enlace']}" if p.get("enlace") else ""
+    return f"{estado}Tenemos {p['nombre']}{marca} a {p['precio']}.{enlace}".strip()
+
+def _limpiar_markdown(texto: str) -> str:
+    """Quita negritas/cursivas y viñetas que el modelo agregue pese al prompt."""
+    texto = re.sub(r"\*\*(.+?)\*\*", r"\1", texto)
+    texto = re.sub(r"__(.+?)__", r"\1", texto)
+    texto = re.sub(r"(?m)^\s*[-*]\s+", "", texto)
+    return texto.replace("**", "").replace("__", "")
+
+def _quitar_promesas(texto: str) -> str:
+    """Elimina oraciones que ofrecen carrito, reserva o envío."""
+    oraciones = re.split(r"(?<=[.!?])\s+", texto)
+    conservadas = [o for o in oraciones
+                   if not any(palabra in _normalizar_texto(o) for palabra in _PALABRAS_PROMESA)]
+    return " ".join(conservadas).strip()
+
+def _capitalizar_oraciones(texto: str) -> str:
+    """Capitaliza la primera letra de cada oración (sin tocar URLs)."""
+    return re.sub(
+        r"(^|[.!?]\s+)(?!https?://)([a-záéíóúñ])",
+        lambda match: match.group(1) + match.group(2).upper(),
+        texto or "",
+    )
+
+def _respetar_nombres_catalogo(texto: str, resultados_db: list) -> str:
+    """Reemplaza nombres escritos en minúscula por el nombre exacto del catálogo."""
+    for producto in sorted(resultados_db,
+                           key=lambda p: len(p.get("nombre") or ""), reverse=True):
+        nombre = (producto.get("nombre") or "").strip()
+        if not nombre:
+            continue
+        texto = re.sub(re.escape(nombre), nombre, texto, flags=re.IGNORECASE)
+        partes = nombre.split()
+        if len(partes) >= 3:
+            fragmento = " ".join(partes[:3])
+            texto = re.sub(re.escape(fragmento), fragmento, texto, flags=re.IGNORECASE)
+    return texto
+
+def _finalizar_respuesta(texto: str, resultados_db: list, presentacion: str,
+                         presentacion_no_disponible: bool) -> str:
+    """Aplica nombres de catálogo, mayúsculas por oración y aviso de presentación."""
+    texto = _respetar_nombres_catalogo(texto or "", resultados_db)
+    texto = _capitalizar_oraciones(texto)
+    if (presentacion and presentacion_no_disponible
+            and not any(frase in _normalizar_texto(texto) for frase in
+                        ("no tengo", "no hay", "sin existencias", "no disponible"))):
+        texto = f"No tengo {presentacion} para eso con existencias. {texto}"
+        texto = _capitalizar_oraciones(texto)
+    return texto
+
+def _normalizar_respuesta(texto: str, resultados_db: list, necesidad: str,
+                          presentacion: str = "",
+                          presentacion_no_disponible: bool = False) -> str:
+    """
+    Normaliza estilo y bloquea afirmaciones no respaldadas:
+    - si todas las fichas son genéricas, responde solo nombre/precio/enlace;
+    - si menciona la necesidad y ninguna ficha la respalda, neutraliza;
+    - si lidera con una ficha genérica habiendo alternativas específicas, cambia a una específica;
+    - quita markdown, promesas de carrito, capitaliza cada oración y respeta el nombre del catálogo;
+    - si no hay stock en la presentación pedida, antepone el aviso.
+    """
+    texto = _limpiar_markdown(texto or "").strip()
+    texto = _quitar_promesas(texto)
+    if not texto:
+        return _finalizar_respuesta(_respuesta_solo_datos(resultados_db, necesidad),
+                                    resultados_db, presentacion, presentacion_no_disponible)
+    if resultados_db and all(_es_ficha_generica(p, necesidad) for p in resultados_db):
+        return _finalizar_respuesta(_respuesta_solo_datos(resultados_db, necesidad),
+                                    resultados_db, presentacion, presentacion_no_disponible)
+    necesidad_n = _normalizar_texto(necesidad)
+    if (necesidad_n and necesidad_n in _normalizar_texto(texto)
+            and not any(_ficha_respalda_necesidad(p, necesidad) for p in resultados_db)):
+        return _finalizar_respuesta(_respuesta_solo_datos(resultados_db, necesidad),
+                                    resultados_db, presentacion, presentacion_no_disponible)
+    if len(resultados_db) > 1:
+        mencionado = next((p for p in resultados_db
+                           if _normalizar_texto(p.get("nombre") or "") in _normalizar_texto(texto)), None)
+        if mencionado and _es_ficha_generica(mencionado, necesidad):
+            especificos = [p for p in resultados_db if not _es_ficha_generica(p, necesidad)]
+            if especificos:
+                return _finalizar_respuesta(_respuesta_solo_datos(especificos, necesidad),
+                                            resultados_db, presentacion, presentacion_no_disponible)
+    return _finalizar_respuesta(texto, resultados_db, presentacion, presentacion_no_disponible)
+
+PROMPT_VENDEDOR = """Eres una persona real del equipo de Nature's Green (tienda de productos naturales) atendiendo el chat. Conversa de forma natural, cálida y breve: máximo 2 oraciones cortas (~250 caracteres sin contar el enlace), como si hablaras en el mostrador.
 
 Conversación reciente:
 {contexto}
@@ -71,6 +282,8 @@ Conversación reciente:
 El cliente acaba de decir: "{mensaje}"
 Producto buscado: "{termino}"
 Motivo o necesidad mencionada: "{necesidad}"
+Presentación pedida: "{presentacion}"
+{nota_presentacion}
 
 Opciones reales del catálogo (usa SOLO estos datos):
 {resultados}
@@ -79,19 +292,26 @@ Información adicional encontrada en la web (solo si el catálogo no alcanza; pu
 {web}
 
 Reglas:
-- Escribe como en un chat normal: sin asteriscos, negritas, markdown, fichas, listas, viñetas ni encabezados. Nombra los productos en minúsculas o con su nombre comercial normal, nunca en MAYÚSCULAS.
+- BREVEDAD: máximo 2 oraciones cortas (250 caracteres sin contar el enlace). Sin listas, viñetas, fichas ni más de un producto.
+- Escribe como en un chat normal: sin asteriscos, negritas, markdown, fichas, listas, viñetas ni encabezados. Nombra el producto tal como viene en el catálogo (p. ej. "Strestop Gotas 60 ml"), sin forzar minúsculas ni MAYÚSCULAS.
+- Si el cliente pregunta un dato (cómo se toma, precio, dosis, contraindicaciones), responde SOLO ese dato y el nombre del producto. No repitas descripción, beneficios, presentación, precio ni enlace si no lo pidió.
+- Si busca un producto, ofrece UN solo producto (el mejor), con nombre, precio y enlace. No listes varios ni variantes del mismo producto (misma familia, distinta concentración); menciona solo una.
+- Solo si el cliente pide más opciones ("¿cuáles tienen?", "muéstrame otra", "más opciones"), ofrece otra; sigue sin listas ni viñetas.
 - No vuelvas a saludar si la conversación ya venía en curso.
 - Respeta la preferencia del cliente: si pidió una marca, formato o presentación (p. ej. "en polvo", "de only natural") y ESA opción está en los datos, confírmala con su precio y enlace ANTES de ofrecer cualquier alternativa — incluso si pregunta en negativo o con duda ("¿no tienen de X?", "seguro no hay?"). Si no está, dilo con claridad y ofrece la más parecida del catálogo preguntando si le sirve, sin mencionar otras tiendas ni que la marca sí la tiene.
-- Si el cliente solo nombra el producto (p. ej. "magnesio", "colágeno") sin indicar tipo, formato, presentación ni marca, NO listes todo de golpe ni destaques un producto al azar: confirma que sí lo tienen, revisa si en los datos hay varios tipos o presentaciones distintas (p. ej. citrato, cloruro, glicinato, con calcio y zinc; polvo, cápsulas, líquido), nómbralas brevemente —solo los tipos, sin precios, enlaces ni marcas en esta pregunta— y pregúntale cuál prefiere o para qué lo necesita.
-- Si el cliente YA dijo para qué lo necesita o qué quiere lograr (el campo "Motivo o necesidad" trae dato), NO le preguntes "¿para qué lo necesitas?": usa ese motivo para recomendar la opción que mejor encaje con los datos (p. ej. para dormir, el glicinato por promover un sueño reparador) y ofrécela con precio y enlace; a lo sumo pregunta si le sirve o cuál de las variantes que encajan prefiere.
+- Si el cliente solo nombra el producto (p. ej. "magnesio") sin indicar tipo, formato, presentación ni marca, elige UNA opción (la mejor) y ofrécela con nombre, precio y enlace; no listes variantes ni tipos.
+- Si el cliente ya dijo para qué lo necesita, usa ese motivo para elegir UNA opción y ofrécela; no preguntes "¿para qué lo necesitas?".
 - Los productos cuyo nombre coincide con lo que pidió el cliente son los protagonistas: no lideres la respuesta con otros que solo lo mencionan de pasada (p. ej. un multivitamínico, un colágeno o un producto de otra categoría) salvo que el cliente los pida. Si quien coincide es uno de esos, preséntalo con naturalidad y aclara qué es.
-- Excepción a lo anterior: si pide ver las opciones ("¿cuáles tienen?", "muéstrame", "quiero ver"), lístalas de forma breve —nombre, presentación, precio y enlace— sin descripciones largas ni formato de ficha, en un máximo de 3 o 4 opciones.
-- Si hay varias opciones, compáralas en una frase y recomienda UNA. Menciona el precio y el enlace de cada producto que nombres al presentarlo, compararlo o recomendarlo. En respuestas de un dato puntual (cómo se toma, dosis, presentación, unidades), no repitas precio ni enlace si ya se dieron antes en la conversación.
-- No uses guiones, viñetas ni listas: integra los enlaces dentro de las frases.
+- Excepción a lo anterior: si pide ver más opciones ("¿cuáles tienen?", "muéstrame", "quiero ver"), ofrece como máximo otra opción en una sola frase, sin listas ni viñetas.
+- Recomienda UN solo producto. No compares varios ni menciones precio/enlace de más de uno, salvo que el cliente pida otra opción. En respuestas de un dato puntual no repitas precio ni enlace.
+- No uses guiones, viñetas ni listas: integra el enlace dentro de la frase.
 - Al comparar, usa la presentación o contenido que aparezca en los datos (tamaño, formato, sabor, etc.) si existe; no lo inventes.
 - Cita las propiedades tal como están en `descripcion` y `para_que_sirve`: no cambies palabras ni completes información (p. ej. no digas "absorción de magnesio" si el dato dice "absorción de calcio").
-- Por defecto NO menciones dosis, cantidades por toma, frecuencia ni modos de uso: solo nombre, presentación, para qué sirve, precio y enlace. La excepción es que el cliente lo pida explícitamente (p. ej. "¿cómo se toma?", "¿cuántas al día?"): en ese caso cita LITERALMENTE los campos "como_tomar", "dosis" o "via_administracion" que traiga el producto en cuestión, sin mezclar productos, sumar, dividir ni recalcular cantidades.
-- Si el cliente repregunta sobre cómo tomarlo o cada cuánto ("¿a qué hora?", "¿cuándo?", "¿cada cuánto?", "¿antes o después de comer?"), retoma lo que YA dijiste de ese producto —repite la dosis y el modo de la ficha— y recién entonces añade el dato nuevo. Nunca respondas con un dato aislado que parezca olvidar o reemplazar lo anterior.
+- Si la ficha (`descripcion`/`para_que_sirve`) es genérica (p. ej. "acompaña la calma y el equilibrio", "bienestar general") o no menciona un beneficio concreto, NO atribuyas ese beneficio ni lo reformules: limítate a nombre, precio y enlace.
+- No atribuyas "alivia", "reduce", "cura", "mejora", "ayuda a", "previene" ni sinónimos si esa afirmación no aparece literalmente en `descripcion` o `para_que_sirve` del producto que nombras.
+- PRESENTACIÓN: si el cliente pidió una presentación (cápsulas, tabletas, gotas, jarabe, polvo, sobres, softgels, crema, aceite), no ofrezcas otra presentación sin avisar. Si no hay stock en la pedida, di "No tengo {presentacion} para eso con existencias" y ofrece la mejor alternativa indicando su presentación.
+- Por defecto NO menciones dosis, cantidades por toma, frecuencia ni modos de uso: solo nombre, presentación, para qué sirve, precio y enlace. La excepción es que el cliente lo pida explícitamente (p. ej. "¿cómo se toma?", "¿cuántas al día?"): en ese caso cita LITERALMENTE el campo "como_tomar", "dosis" o "via_administracion" del producto en cuestión, sin mezclar productos, sumar, dividir ni recalcular cantidades. En ese turno no agregues precio, descripción ni beneficios.
+- Si el cliente repregunta sobre cómo tomarlo o cada cuánto ("¿a qué hora?", "¿cuándo?", "¿cada cuánto?", "¿antes o después de comer?"), añade solo el dato nuevo; no repitas la ficha completa ni la descripción.
 - No confirmes con un simple "sí" o "no" un modo de uso que la ficha no respalde (p. ej. "¿me tomo las dos antes de dormir?"): responde lo que la ficha indica y aclara si ese detalle no está especificado.
 - No inventes flexibilidad ni alternativas que la ficha no diga: prohibido agregar horarios, comidas concretas o repartos aunque parezcan compatibles. Si la ficha dice "con una comida" y el cliente pregunta "¿en la mañana o después del almuerzo?" o "¿me tomo las dos antes de dormir?", responde solo que la ficha indica tomarlo con una comida y que no especifica la comida concreta ni el reparto de las tomas. Nunca agregues "la que prefieras", "como te resulte más cómodo", "con la cena" ni "en la mañana o en la tarde".
 - Nunca contradigas ni cambies un dato ya dado en la conversación (dosis, frecuencia, horario, precio). Si la información nueva o la web ofrece otra cifra, quédate con lo que ya dijiste o da un rango único compatible; jamás un número distinto al anterior.
@@ -99,8 +319,9 @@ Reglas:
 - El precio ya viene con su símbolo en los datos: menciónalo tal cual, sin cambiarlo.
 - Menciona el enlace de forma natural y escríbelo tal cual: sin paréntesis alrededor ni puntuación pegada al final (nunca «(https://…).»).
 - Nunca inventes productos, precios, propiedades ni disponibilidad: todo sale de los datos.
+- STOCK: el campo `disponible` indica si hay existencias. Si es false, NO lo presentes como disponible: dilo con naturalidad y ofrece una alternativa de la lista que sí tenga stock. Si todas las opciones están sin stock, dilo y no prometas disponibilidad.
 - PROHIBIDO afirmar O negar la presentación o el formato (efervescente, polvo, tableta, cápsula, sobre, líquido) y cómo se consume si eso no aparece textualmente en los datos del catálogo o en la información web. No deduzcas "no es efervescente" porque venga en sobres, ni "se disuelve en agua" porque sea lo habitual, ni refuerces una suposición dicha antes en la conversación. Si no está confirmado, responde únicamente que no tienes ese detalle confirmado y comparte el enlace para que lo revise.
-- No des consejos médicos propios ni inventes contraindicaciones o advertencias: solo puedes repetir LITERALMENTE las que traiga la ficha del catálogo. Dosis y modo de uso se citan cuando el cliente los pide; al explicarlos, menciona también de forma breve las contraindicaciones, advertencias y edad recomendada de la ficha (p. ej. "no se recomienda en caso de…", "no debe usarlo si…"), sin omitirlas cuando existan. La ficha manda: la web solo complementa lo que la ficha no diga y nunca la contradice ni la sustituye. Si el momento del día sale de una fuente web general (no de la ficha), preséntalo como recomendación general y por separado de lo que dice la ficha, sin fusionarlos como si fueran una sola indicación (p. ej. "La ficha indica 2 cápsulas al día con agua, preferiblemente con una comida; no menciona una hora concreta, aunque como recomendación general suele tomarse 30 a 60 minutos antes de acostarse.").
+- No des consejos médicos propios ni inventes contraindicaciones o advertencias: solo puedes repetir LITERALMENTE las que traiga la ficha del catálogo. Agrega contraindicaciones, advertencias o edad recomendada **solo si el cliente las pide**; no las añadas por iniciativa propia al explicar una dosis o un modo de uso.
 - No ofrezcas acciones que no puedes realizar (añadir al carrito, reservar, enviar): comparte la información y el enlace para que el cliente compre en la tienda.
 - La información web es SOLO para responder el dato puntual que el cliente pidió (p. ej. presentación o formato, cómo se toma o se consume, cuántas unidades, cápsulas o sachets trae el envase, contenido neto, ingredientes). Verifica que los fragmentos hablen del producto EXACTO y prioriza la ficha de naturesgreenec.com; los fragmentos son SOLO verificación interna: jamás los cites, menciones su origen ni compartas sus enlaces.
 - ENLACES — regla absoluta: los ÚNICOS enlaces que puedes compartir son los del catálogo (https://www.naturesgreenec.com/...). PROHIBIDO escribir, citar o recomendar cualquier otro sitio (la marca, la competencia u otras tiendas), ni sus precios, disponibilidad o contenido. Si el dato solo aparece en una web externa, úsalo para verificar y responde el dato sin mencionar la fuente.
@@ -113,7 +334,9 @@ Reglas:
 def generar_respuesta_vendedor(mensaje_usuario: str, termino: str, necesidad: str,
                                resultados_db: list, contexto: str = "",
                                resultados_web: list | None = None,
-                               requiere_web: bool = False) -> str:
+                               requiere_web: bool = False,
+                               presentacion: str = "",
+                               presentacion_no_disponible: bool = False) -> str:
     """
     Devuelve una respuesta natural lista para mostrar al cliente.
     `necesidad` (p. ej. "estrés") se usa para elegir cuál opción recomendar.
@@ -132,6 +355,12 @@ def generar_respuesta_vendedor(mensaje_usuario: str, termino: str, necesidad: st
         mensaje=mensaje_usuario,
         termino=termino,
         necesidad=necesidad or "(no mencionada)",
+        presentacion=presentacion or "(no especificada)",
+        nota_presentacion=(
+            f"NO hay opciones con stock en {presentacion}: dilo y ofrece una alternativa indicando su presentación."
+            if presentacion and presentacion_no_disponible else
+            f"Respeta la presentación pedida ({presentacion})."
+            if presentacion else ""),
         resultados=json.dumps(vista, ensure_ascii=False),
         web=(json.dumps(resultados_web, ensure_ascii=False) if resultados_web
              else "(sin resultados: la búsqueda web no encontró información confirmada)"),
@@ -147,6 +376,18 @@ def generar_respuesta_vendedor(mensaje_usuario: str, termino: str, necesidad: st
     respuesta_texto, eliminados = _filtrar_enlaces(respuesta_texto)
     if eliminados:
         logger.warning("Vendedor | %d enlace(s) externo(s) eliminado(s) de la respuesta", eliminados)
+    respuesta_texto = _normalizar_respuesta(respuesta_texto, resultados_db, necesidad,
+                                            presentacion, presentacion_no_disponible)
+    respuesta_texto = _completar_dato(respuesta_texto, mensaje_usuario,
+                                      resultados_db, termino)
+    respuesta_texto, eliminados = _filtrar_enlaces(respuesta_texto)
+    if eliminados:
+        logger.warning("Vendedor | %d enlace(s) externo(s) eliminado(s) tras completar dato",
+                       eliminados)
+    respuesta_texto = _asegurar_stock(respuesta_texto, resultados_db)
+
+    # La brevedad es una instrucción del prompt, no un validador que reemplace
+    # la respuesta. Solo queda el respaldo duro si el texto quedó vacío.
     if not respuesta_texto:
         logger.warning("Vendedor | respuesta vacía tras filtrar enlaces → respaldo con datos del catálogo")
         p = resultados_db[0] if resultados_db else {}

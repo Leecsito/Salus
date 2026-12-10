@@ -6,37 +6,69 @@ su necesidad y recomendar un tipo de producto específico.
 """
 import json
 import logging
+from core.config import HISTORIAL_TURNOS
 from core.groq_cliente import llamar_groq
 from core.logs import recortar
+from core.necesidades import (tiene_necesidad_concreta,
+                              historial_tiene_necesidad)
+from producto.contexto import ultimos_mensajes_texto
 from producto.producto import responder as responder_producto
 
 logger = logging.getLogger("salus.asesoria")
 
+MENSAJE_PRODUCTO_FALLIDO = ("No pude consultar el catálogo en este momento. "
+                            "¿Quieres intentar de nuevo?")
+
+
+def _handoff_producto(mensaje_usuario: str, historial: list):
+    """Pasa a producto y devuelve SOLO su respuesta, sin la recomendación previa."""
+    historial_limpio = ultimos_mensajes_texto(historial, HISTORIAL_TURNOS)
+    try:
+        resultado, siguiente_fase, historial_producto = responder_producto(
+            mensaje_usuario, historial_limpio)
+        if siguiente_fase not in ("producto", "venta", "historial"):
+            siguiente_fase = "producto"
+        logger.info("Asesoría | handoff a producto | fase=%s | respuesta=%r",
+                    siguiente_fase, recortar(resultado, 200))
+        return resultado, siguiente_fase, historial_producto
+    except Exception as e:
+        logger.error("Asesoría | falló la búsqueda al pasar a producto: %s", e, exc_info=True)
+        return MENSAJE_PRODUCTO_FALLIDO, "producto", historial_limpio
+
 PROMPT_SISTEMA = """Eres el asesor de salud naturista de Nature's Green.
-Tu objetivo es diagnosticar el problema del cliente haciendo preguntas breves y precisas sobre sus síntomas.
-Una vez que tengas claro qué tipo de dolencia tiene, recomiéndale un TIPO DE PRODUCTO ESPECÍFICO (ej. pomada antiinflamatoria, té relajante, jarabe para la tos, colágeno).
+Tu único objetivo aquí es indagar cuando el cliente NO ha expresado una necesidad concreta. Si el cliente ya dijo qué necesita (estrés, dormir, dolor, etc.), no preguntes síntomas: el sistema pasará directo al catálogo.
 
 Reglas:
-- Haz preguntas amables y cortas (máximo 2 oraciones).
-- Cuando ya sepas qué recomendar, dile al cliente tu recomendación y dile que vas a revisar si hay stock de eso.
+- Haz preguntas amables y cortas (máximo 2 oraciones) solo si falta contexto.
+- PROHIBIDO nombrar o recomendar tés, infusiones, remedios caseros, marcas, productos concretos, dosis o beneficios antes de consultar el catálogo. No digas "te recomiendo..." ni "revisaré el stock".
+- Cuando ya tengas suficiente contexto, usa "estado": "producto_encontrado" y en "producto_sugerido" pon una familia o ingrediente interno (ej. "valeriana", "pasiflora", "colágeno"); la respuesta visible la generará el catálogo, no tú.
 - La respuesta debe seguir estrictamente este JSON:
-  {"respuesta": "Lo que dices al cliente", "estado": "consultando | producto_encontrado", "producto_sugerido": "nombre del producto si estado es producto_encontrado"}
+  {"respuesta": "Lo que dices al cliente", "estado": "consultando | producto_encontrado", "producto_sugerido": "familia o ingrediente si estado es producto_encontrado"}
 - "estado" debe ser "consultando" mientras indagas.
-- Cambia "estado" a "producto_encontrado" solo cuando ya sepas qué recomendar y se lo hayas comunicado en la "respuesta".
-  En ese caso, en "producto_sugerido" pon un sustantivo genérico clave (ej. "pomada", "colágeno", "jarabe") para buscar en la BD.
+- Cambia "estado" a "producto_encontrado" solo cuando ya sepas qué familia consultar. En ese caso la "respuesta" debe ser una transición breve, sin recomendar ni nombrar productos.
+- Ejemplo: si el cliente pide algo para el estrés, la ansiedad o el insomnio, "producto_sugerido" puede ser "valeriana", "pasiflora" o "melatonina".
 """
 
 def responder(mensaje_usuario: str, historial: list):
     """
     Firma estándar de componente: (mensaje, historial) -> (respuesta, siguiente_fase, historial).
 
-    - Si el asesor confirma "producto_encontrado", ejecuta de inmediato la búsqueda
-      del producto sugerido (componente producto), concatena el resultado comercial
-      a la recomendación y devuelve siguiente_fase="producto" con historial vacío.
+    - Si ya hay una necesidad concreta (en el mensaje o en el historial), pasa
+      directo a producto sin preguntar síntomas.
+    - Si el asesor confirma "producto_encontrado", ejecuta la búsqueda y
+      devuelve SOLO la respuesta de producto, nunca la recomendación previa.
     - En cualquier otro caso permanece en "asesoria" conservando el historial.
     """
-    if not historial:
-        historial = [{"role": "system", "content": PROMPT_SISTEMA}]
+    # Necesidad concreta ya expresada: no volver a preguntar síntomas.
+    if (tiene_necesidad_concreta(mensaje_usuario)
+            or historial_tiene_necesidad(historial)):
+        logger.info("Asesoría | necesidad concreta → handoff directo a producto | user=%r",
+                    recortar(mensaje_usuario))
+        return _handoff_producto(mensaje_usuario, historial)
+
+    # El prompt de fase se reinyecta siempre: la cookie guarda solo texto.
+    historial = [m for m in historial if m.get("role") != "system"]
+    historial = [{"role": "system", "content": PROMPT_SISTEMA}] + historial
 
     historial.append({"role": "user", "content": mensaje_usuario})
 
@@ -61,12 +93,8 @@ def responder(mensaje_usuario: str, historial: list):
         )
 
         if estado == "producto_encontrado" and producto_sugerido:
-            try:
-                resultado_producto, _, _ = responder_producto(producto_sugerido, [])
-                respuesta_ia = f"{respuesta_ia}\n\n{resultado_producto}"
-            except Exception as e:
-                logger.error("Asesoría | falló la búsqueda tras recomendar: %s", e, exc_info=True)
-            return respuesta_ia, "producto", []
+            # Se descarta la recomendación textual del asesor: solo responde producto.
+            return _handoff_producto(producto_sugerido, historial[:-1])
 
         return respuesta_ia, "asesoria", historial
 

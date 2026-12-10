@@ -9,10 +9,46 @@ Todos los demás módulos importan desde aquí:
 Para desarrollo local: crea un archivo .env en la raíz del proyecto (ver .env.example).
 Para producción (Render): define las variables en el dashboard de Render → Environment.
 """
+import logging
 import os
 from dotenv import load_dotenv
 
 load_dotenv()  # No hace nada en producción (Render inyecta las vars directamente)
+
+logger = logging.getLogger("salus.config")
+
+
+def _leer_bool(nombre: str, defecto: bool = False) -> bool:
+    """Lee un booleano de entorno; acepta 1, true y sí (sin distinguir mayúsculas)."""
+    valor = os.environ.get(nombre)
+    if valor is None:
+        return defecto
+    return valor.strip().lower() in {"1", "true", "sí", "si"}
+
+
+def _leer_ids(nombre: str) -> list[int]:
+    """Lee una lista de IDs enteros separados por coma, sin duplicados."""
+    ids = []
+    vistos = set()
+    for parte in os.environ.get(nombre, "").split(","):
+        parte = parte.strip()
+        if not parte:
+            continue
+        try:
+            numero = int(parte)
+        except ValueError:
+            continue
+        if numero not in vistos:
+            ids.append(numero)
+            vistos.add(numero)
+    return ids
+
+
+# ── Modo de prueba ────────────────────────────────────────────────────────────
+# Limita el catálogo y las enfermedades a un conjunto controlado de IDs.
+MODO_PRUEBA: bool = _leer_bool("MODO_PRUEBA")
+PRUEBA_PRODUCTOS_IDS: list[int] = _leer_ids("PRUEBA_PRODUCTOS_IDS")
+PRUEBA_ENFERMEDADES_IDS: list[int] = _leer_ids("PRUEBA_ENFERMEDADES_IDS")
 
 # ── Groq ──────────────────────────────────────────────────────────────────────
 # Múltiples keys separadas por coma: "key1,key2,key3"
@@ -44,6 +80,11 @@ WEB_CACHE_MAX: int = int(os.environ.get("WEB_CACHE_MAX", "200"))
 # ── Turso ─────────────────────────────────────────────────────────────────────
 TURSO_URL: str = os.environ.get("TURSO_URL", "")
 TURSO_TOKEN: str = os.environ.get("TURSO_TOKEN", "")
+# Token de escritura para la fase venta. Si no se define, cae al token normal;
+# con un token de solo lectura la venta falla de forma segura (sin PIN).
+TURSO_TOKEN_ESCRITURA: str = (os.environ.get("TURSO_AUTH_TOKEN")
+                              or os.environ.get("TURSO_TOKEN_ESCRITURA")
+                              or TURSO_TOKEN)
 
 # ── Flask ─────────────────────────────────────────────────────────────────────
 # Sin default inseguro: es obligatoria (ver validar_config).
@@ -61,7 +102,15 @@ def validar_config():
         errores.append("TURSO_TOKEN no está definida.")
     if not SECRET_KEY:
         errores.append("SECRET_KEY no está definida (genera una aleatoria, ver .env.example).")
+    if MODO_PRUEBA:
+        if not PRUEBA_PRODUCTOS_IDS:
+            errores.append("MODO_PRUEBA está activo pero PRUEBA_PRODUCTOS_IDS está vacía.")
+        if not PRUEBA_ENFERMEDADES_IDS:
+            errores.append("MODO_PRUEBA está activo pero PRUEBA_ENFERMEDADES_IDS está vacía.")
     if errores:
         raise EnvironmentError(
             "Faltan variables de entorno requeridas:\n" + "\n".join(f"  - {e}" for e in errores)
         )
+    if MODO_PRUEBA:
+        logger.info("MODO_PRUEBA activo: %d productos, %d enfermedades",
+                    len(PRUEBA_PRODUCTOS_IDS), len(PRUEBA_ENFERMEDADES_IDS))
