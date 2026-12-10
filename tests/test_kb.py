@@ -278,6 +278,18 @@ class FlujoKbTest(unittest.TestCase):
         self.assertEqual(fase, "historial")
         self.assertIn("historial", respuesta.lower())
 
+    def test_asesoria_usa_kb_para_condicion_no_lexica(self):
+        productos = [_producto("Biogastrin", 229)]
+        condiciones = [{"nombre": "acidez o agruras"}]
+        with patch.object(asesoria.comp_kb, "KB_BUSQUEDA", True), \
+             patch.object(asesoria.comp_kb, "buscar_por_kb",
+                          new=AsyncMock(return_value=(productos, condiciones))), \
+             patch.object(asesoria, "llamar_groq",
+                          side_effect=AssertionError("no debe llamar al LLM")):
+            respuesta, fase, _ = asesoria.responder("tengo ardor", [])
+        self.assertEqual(fase, "asesoria")
+        self.assertIn("Biogastrin", respuesta)
+
     def test_producto_cae_a_busqueda_por_ficha_si_kb_no_tiene(self):
         producto_dict = _producto("Gastriten", 277)
         datos = {
