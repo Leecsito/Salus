@@ -12,7 +12,7 @@
 
 1. Definir en Render `TURSO_AUTH_TOKEN` (venta real) y `LOGS_TOKEN` (panel de logs). Sin el segundo, `/api/logs` queda abierto.
 2. **Decisión de negocio sobre la venta:** la transición a `venta` consume el siguiente mensaje para armar el carrito; una cantidad enviada en ese turno se pierde y el pedido puede no confirmarse. 4 de las 5 consultas de venta quedaron en `revisar`. Opciones: handoff a `venta` en el mismo turno (como se hizo con historial→tratamiento) o añadir el turno de resumen al guion.
-3. Revisar la selección de producto en 12 casos (B032, M003, M006, M018, M020-M022, M025, M032, M034): el bot ofrece una variante distinta a la esperada o no encuentra el producto (p. ej. «aceite de hígado de bacalao» → el catálogo está en inglés: *Cod Liver Oil*). Mejorar alias español/inglés y ranking por necesidad.
+3. Revisar la selección de producto en 10 casos (B032, M003, M006, M018, M020-M022, M025, M032, M034): el bot ofrece una variante distinta a la esperada o no encuentra el producto (p. ej. «aceite de hígado de bacalao» → el catálogo está en inglés: *Cod Liver Oil*). Mejorar alias español/inglés y ranking por necesidad.
 4. La cuota gratuita de Groq alcanzó para las 100 consultas (0 esperas), pero el TPD limita el tráfico sostenido; para producción conviene plan pago o un fallback más agresivo.
 5. El plan gratuito de Render duerme la instancia; el monitor la mantiene despierta. Para usuarios reales, valorar plan pago.
 
