@@ -1,0 +1,5 @@
+﻿escenario,total,ok,porcentaje
+key_invalida,20,20,100.0
+429_groq,20,20,100.0
+tavily_caido,20,20,100.0
+turso_caido,20,20,100.0

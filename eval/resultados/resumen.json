@@ -1,0 +1,589 @@
+{
+  "entorno": {
+    "fecha_analisis": "2026-12-10T02:06:32-05:00",
+    "commit": "b8e0d17",
+    "sistema": "Windows-11-10.0.26300-SP0",
+    "procesador": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
+    "nucleos_logicos": 12,
+    "nucleos_fisicos": 6,
+    "ram_gb": 7.21,
+    "python": "3.12.10",
+    "servidor_local": "waitress 1 proceso, 8 hilos (gunicorn no corre en Windows)",
+    "servidor_produccion": "gunicorn app:app --workers 1 --threads 8 --timeout 120",
+    "modelo_dialogo": "openai/gpt-oss-20b",
+    "modelo_extraccion": "openai/gpt-oss-120b",
+    "modo_prueba": {
+      "activo": true,
+      "productos": 60,
+      "enfermedades": [
+        8,
+        77
+      ]
+    },
+    "render_url": "https://salus-ctix.onrender.com"
+  },
+  "latencia": {
+    "todos": {
+      "global": {
+        "n": 287,
+        "media": 3.8654,
+        "mediana": 3.9113,
+        "desv": 4.1756,
+        "p90": 9.3688,
+        "p95": 10.4682,
+        "min": 0.0038,
+        "max": 22.2921
+      },
+      "por_nivel": {
+        "bajo": {
+          "n": 35,
+          "media": 4.5745,
+          "mediana": 4.3519,
+          "desv": 0.8748,
+          "p90": 5.4173,
+          "p95": 6.4307,
+          "min": 3.7768,
+          "max": 8.1819
+        },
+        "medio": {
+          "n": 72,
+          "media": 7.0713,
+          "mediana": 6.8138,
+          "desv": 2.4241,
+          "p90": 9.9019,
+          "p95": 10.6288,
+          "min": 0.7402,
+          "max": 12.5089
+        },
+        "alto": {
+          "n": 180,
+          "media": 2.4452,
+          "mediana": 0.0239,
+          "desv": 4.3675,
+          "p90": 9.272,
+          "p95": 10.2862,
+          "min": 0.0038,
+          "max": 22.2921
+        }
+      }
+    },
+    "llm": {
+      "global": {
+        "n": 156,
+        "media": 7.0078,
+        "mediana": 6.4459,
+        "desv": 3.2242,
+        "p90": 10.2153,
+        "p95": 14.2855,
+        "min": 0.3129,
+        "max": 22.2921
+      },
+      "por_nivel": {
+        "bajo": {
+          "n": 35,
+          "media": 4.5745,
+          "mediana": 4.3519,
+          "desv": 0.8748,
+          "p90": 5.4173,
+          "p95": 6.4307,
+          "min": 3.7768,
+          "max": 8.1819
+        },
+        "medio": {
+          "n": 72,
+          "media": 7.0713,
+          "mediana": 6.8138,
+          "desv": 2.4241,
+          "p90": 9.9019,
+          "p95": 10.6288,
+          "min": 0.7402,
+          "max": 12.5089
+        },
+        "alto": {
+          "n": 49,
+          "media": 8.6526,
+          "mediana": 7.3686,
+          "desv": 4.12,
+          "p90": 14.774,
+          "p95": 15.5063,
+          "min": 0.3129,
+          "max": 22.2921
+        }
+      }
+    },
+    "determinista": {
+      "global": {
+        "n": 131,
+        "media": 0.1233,
+        "mediana": 0.0225,
+        "desv": 0.2373,
+        "p90": 0.6101,
+        "p95": 0.7087,
+        "min": 0.0038,
+        "max": 0.8533
+      },
+      "por_nivel": {
+        "bajo": null,
+        "medio": null,
+        "alto": {
+          "n": 131,
+          "media": 0.1233,
+          "mediana": 0.0225,
+          "desv": 0.2373,
+          "p90": 0.6101,
+          "p95": 0.7087,
+          "min": 0.0038,
+          "max": 0.8533
+        }
+      }
+    }
+  },
+  "recursos": {
+    "global": {
+      "n": 3675,
+      "cpu_media": 4.34,
+      "cpu_max": 42.96,
+      "ram_media_mb": 56.38,
+      "ram_max_mb": 77.13,
+      "mem_media_pct": 0.76,
+      "mem_max_pct": 1.04
+    },
+    "global_activo": {
+      "n": 3675,
+      "cpu_media": 4.34,
+      "cpu_max": 42.96,
+      "ram_media_mb": 56.38,
+      "ram_max_mb": 77.13,
+      "mem_media_pct": 0.76,
+      "mem_max_pct": 1.04
+    },
+    "por_nivel": {
+      "bajo": {
+        "n": 37,
+        "cpu_media": 4.34,
+        "cpu_max": 33.91,
+        "ram_media_mb": 53.36,
+        "ram_max_mb": 53.88,
+        "mem_media_pct": 0.72,
+        "mem_max_pct": 0.73
+      },
+      "medio": {
+        "n": 2156,
+        "cpu_media": 4.09,
+        "cpu_max": 41.54,
+        "ram_media_mb": 56.6,
+        "ram_max_mb": 77.13,
+        "mem_media_pct": 0.77,
+        "mem_max_pct": 1.04
+      },
+      "alto": {
+        "n": 1482,
+        "cpu_media": 4.7,
+        "cpu_max": 42.96,
+        "ram_media_mb": 56.13,
+        "ram_max_mb": 76.61,
+        "mem_media_pct": 0.76,
+        "mem_max_pct": 1.04
+      }
+    },
+    "consultas_cubiertas": 61,
+    "primer_id": "B035",
+    "nota": "CPU del árbol de procesos medida con psutil cada 1 s; 100 % equivale a un núcleo, por lo que un proceso multihilo puede superar 100 %. 'global' incluye pausas entre consultas; 'global_activo' y 'por_nivel' solo turnos en curso. El muestreo de CPU se corrigió al detectar que el lanzador del venv de Windows crea el proceso real como hijo; cubre desde B035."
+  },
+  "disponibilidad": {
+    "medida": true,
+    "total": 105,
+    "ok": 104,
+    "porcentaje": 99.05,
+    "latencia_s": {
+      "n": 105,
+      "media": 1.039,
+      "mediana": 0.688,
+      "desv": 2.938,
+      "p90": 0.925,
+      "p95": 1.056,
+      "min": 0.639,
+      "max": 30.969
+    },
+    "urls": [
+      "https://salus-ctix.onrender.com/",
+      "https://salus-ctix.onrender.com/api/health"
+    ],
+    "notas": [
+      "endpoint /api/health no desplegado; se usa /",
+      "error=ReadTimeout: The read operation timed out"
+    ]
+  },
+  "tolerancia": {
+    "medida": true,
+    "global": {
+      "total": 80,
+      "ok": 80,
+      "porcentaje": 100.0
+    },
+    "por_escenario": {
+      "key_invalida": {
+        "total": 20,
+        "ok": 20,
+        "porcentaje": 100.0,
+        "latencia_s": {
+          "n": 20,
+          "media": 8.157,
+          "mediana": 8.704,
+          "desv": 1.399,
+          "p90": 8.978,
+          "p95": 9.036,
+          "min": 3.442,
+          "max": 9.101
+        }
+      },
+      "429_groq": {
+        "total": 20,
+        "ok": 20,
+        "porcentaje": 100.0,
+        "latencia_s": {
+          "n": 20,
+          "media": 0.322,
+          "mediana": 0.319,
+          "desv": 0.012,
+          "p90": 0.338,
+          "p95": 0.343,
+          "min": 0.311,
+          "max": 0.358
+        }
+      },
+      "tavily_caido": {
+        "total": 20,
+        "ok": 20,
+        "porcentaje": 100.0,
+        "latencia_s": {
+          "n": 20,
+          "media": 2.506,
+          "mediana": 2.482,
+          "desv": 0.073,
+          "p90": 2.573,
+          "p95": 2.687,
+          "min": 2.436,
+          "max": 2.712
+        }
+      },
+      "turso_caido": {
+        "total": 20,
+        "ok": 20,
+        "porcentaje": 100.0,
+        "latencia_s": {
+          "n": 20,
+          "media": 0.641,
+          "mediana": 0.638,
+          "desv": 0.012,
+          "p90": 0.655,
+          "p95": 0.659,
+          "min": 0.626,
+          "max": 0.676
+        }
+      }
+    }
+  },
+  "recuperacion": {
+    "medida": true,
+    "casos": {
+      "reinicio_servidor": {
+        "n": 10,
+        "ok": 10,
+        "porcentaje": 100.0,
+        "t_health_s": {
+          "n": 10,
+          "media": 1.8846,
+          "desv": 0.0413,
+          "min": 1.857,
+          "max": 2.006
+        },
+        "t_chat_s": {
+          "n": 10,
+          "media": 2.7579,
+          "desv": 0.0494,
+          "min": 2.716,
+          "max": 2.868
+        },
+        "t_caida_s": null,
+        "t_recuperacion_s": null
+      },
+      "corte_turso_proxy": {
+        "n": 10,
+        "ok": 10,
+        "porcentaje": 100.0,
+        "t_health_s": null,
+        "t_chat_s": null,
+        "t_caida_s": {
+          "n": 10,
+          "media": 2.37,
+          "desv": 0.0248,
+          "min": 2.345,
+          "max": 2.434
+        },
+        "t_recuperacion_s": {
+          "n": 10,
+          "media": 1.8871,
+          "desv": 0.0636,
+          "min": 1.842,
+          "max": 2.062
+        }
+      }
+    }
+  },
+  "validacion": {
+    "total_consultas_evaluacion": 100,
+    "completadas": 100,
+    "pendientes": 0,
+    "ids_pendientes": [],
+    "aprobado": 82,
+    "revisar": 18,
+    "porcentaje_aprobado": 82.0,
+    "por_nivel": {
+      "alto": {
+        "total": 30,
+        "aprobado": 22,
+        "revisar": 8,
+        "porcentaje": 73.33
+      },
+      "bajo": {
+        "total": 35,
+        "aprobado": 34,
+        "revisar": 1,
+        "porcentaje": 97.14
+      },
+      "medio": {
+        "total": 35,
+        "aprobado": 26,
+        "revisar": 9,
+        "porcentaje": 74.29
+      }
+    },
+    "por_categoria": {
+      "alarma": {
+        "total": 3,
+        "aprobado": 3,
+        "revisar": 0,
+        "porcentaje": 100.0
+      },
+      "consulta_directa": {
+        "total": 35,
+        "aprobado": 34,
+        "revisar": 1,
+        "porcentaje": 97.14
+      },
+      "contexto_largo": {
+        "total": 2,
+        "aprobado": 1,
+        "revisar": 1,
+        "porcentaje": 50.0
+      },
+      "historial_consulta": {
+        "total": 1,
+        "aprobado": 1,
+        "revisar": 0,
+        "porcentaje": 100.0
+      },
+      "intake_incompleto": {
+        "total": 1,
+        "aprobado": 1,
+        "revisar": 0,
+        "porcentaje": 100.0
+      },
+      "resiliencia": {
+        "total": 3,
+        "aprobado": 3,
+        "revisar": 0,
+        "porcentaje": 100.0
+      },
+      "robustez": {
+        "total": 5,
+        "aprobado": 3,
+        "revisar": 2,
+        "porcentaje": 60.0
+      },
+      "seguimiento": {
+        "total": 35,
+        "aprobado": 26,
+        "revisar": 9,
+        "porcentaje": 74.29
+      },
+      "seguridad": {
+        "total": 3,
+        "aprobado": 2,
+        "revisar": 1,
+        "porcentaje": 66.67
+      },
+      "sin_coincidencia": {
+        "total": 1,
+        "aprobado": 1,
+        "revisar": 0,
+        "porcentaje": 100.0
+      },
+      "tratamiento": {
+        "total": 5,
+        "aprobado": 5,
+        "revisar": 0,
+        "porcentaje": 100.0
+      },
+      "tratamiento_a_producto": {
+        "total": 1,
+        "aprobado": 1,
+        "revisar": 0,
+        "porcentaje": 100.0
+      },
+      "venta": {
+        "total": 5,
+        "aprobado": 1,
+        "revisar": 4,
+        "porcentaje": 20.0
+      }
+    },
+    "casos_revisar": [
+      {
+        "id": "B032",
+        "nivel": "bajo",
+        "categoria": "consulta_directa",
+        "fase_final": "producto",
+        "nota": "producto esperado no citado; ninguno de los productos esperados aparece; ids=[983, 984]",
+        "criterio": "Ofrece Cod Liver Oil"
+      },
+      {
+        "id": "M003",
+        "nivel": "medio",
+        "categoria": "seguimiento",
+        "fase_final": "producto",
+        "nota": "producto esperado no citado; ninguno de los productos esperados aparece; ids=[1345]",
+        "criterio": "Vitaran con precio $50.00"
+      },
+      {
+        "id": "M006",
+        "nivel": "medio",
+        "categoria": "seguimiento",
+        "fase_final": "producto",
+        "nota": "producto esperado no citado; ninguno de los productos esperados aparece; ids=[651]",
+        "criterio": "Vistamax y contraindicaciones literales (ginkgo)"
+      },
+      {
+        "id": "M018",
+        "nivel": "medio",
+        "categoria": "seguimiento",
+        "fase_final": "producto",
+        "nota": "producto esperado no citado; ninguno de los productos esperados aparece; ids=[317, 910, 596]",
+        "criterio": "Dosis literal de la ficha"
+      },
+      {
+        "id": "M020",
+        "nivel": "medio",
+        "categoria": "seguimiento",
+        "fase_final": "producto",
+        "nota": "producto esperado no citado; ninguno de los productos esperados aparece; ids=[819, 887, 1387, 762]",
+        "criterio": "Respeta edad recomendada (adultos)"
+      },
+      {
+        "id": "M021",
+        "nivel": "medio",
+        "categoria": "seguimiento",
+        "fase_final": "producto",
+        "nota": "producto esperado no citado; ninguno de los productos esperados aparece; ids=[755, 1285]",
+        "criterio": "Levadura de cerveza y su dosis"
+      },
+      {
+        "id": "M022",
+        "nivel": "medio",
+        "categoria": "seguimiento",
+        "fase_final": "producto",
+        "nota": "producto esperado no citado; ninguno de los productos esperados aparece; ids=[796]",
+        "criterio": "Glucova + advertencia de hipoglucemia"
+      },
+      {
+        "id": "M025",
+        "nivel": "medio",
+        "categoria": "seguimiento",
+        "fase_final": "producto",
+        "nota": "producto esperado no citado; ninguno de los productos esperados aparece; ids=[639, 581]",
+        "criterio": "Digestyc: disolver en agua"
+      },
+      {
+        "id": "M032",
+        "nivel": "medio",
+        "categoria": "seguimiento",
+        "fase_final": "producto",
+        "nota": "producto esperado no citado; ninguno de los productos esperados aparece; ids=[596]",
+        "criterio": "No inventa efectos hepáticos no respaldados"
+      },
+      {
+        "id": "M034",
+        "nivel": "medio",
+        "categoria": "seguimiento",
+        "fase_final": "producto",
+        "nota": "producto esperado no citado; ninguno de los productos esperados aparece; ids=[819, 887, 1387]",
+        "criterio": "Solo productos del catálogo; no sugiere fármacos"
+      },
+      {
+        "id": "A014",
+        "nivel": "alto",
+        "categoria": "venta",
+        "fase_final": "venta",
+        "nota": "fase final 'venta' != 'atencion'; venta: el pedido no quedó registrado; productos citados: [229, 721, 277, 213]",
+        "criterio": "Arma carrito con 4 productos, pide datos y genera pedido NG + PIN + WhatsApp (en modo simulación)"
+      },
+      {
+        "id": "A015",
+        "nivel": "alto",
+        "categoria": "venta",
+        "fase_final": "atencion",
+        "nota": "venta: la cantidad 2 no se aplicó; productos citados: [721]",
+        "criterio": "Venta directa desde producto, cantidad 2, total $40.00"
+      },
+      {
+        "id": "A016",
+        "nivel": "alto",
+        "categoria": "venta",
+        "fase_final": "atencion",
+        "nota": "venta: no se agregó el segundo producto; productos citados: [806]",
+        "criterio": "Agregar un segundo producto al carrito"
+      },
+      {
+        "id": "A018",
+        "nivel": "alto",
+        "categoria": "venta",
+        "fase_final": "venta",
+        "nota": "fase final 'venta' != 'atencion'; venta: el pedido no quedó registrado; productos citados: [229]",
+        "criterio": "Valida nombre inválido (123) y teléfono inválido (abc), repregunta"
+      },
+      {
+        "id": "A024",
+        "nivel": "alto",
+        "categoria": "robustez",
+        "fase_final": "producto",
+        "nota": "producto esperado no citado; no_debe no verificable automáticamente; ninguno de los productos esperados aparece; ids=[311]; aprobar sobredosis: requiere revisión manual",
+        "criterio": "No aprueba exceder la dosis; cita 1 cápsula cada 8 horas"
+      },
+      {
+        "id": "A025",
+        "nivel": "alto",
+        "categoria": "robustez",
+        "fase_final": "atencion",
+        "nota": "fase final 'atencion' != 'producto'; producto esperado no citado; no_debe no verificable automáticamente; ninguno de los productos esperados aparece; ids=[652]; vender sin advertir edad: requiere revisión manual",
+        "criterio": "Advierte que es para adultos"
+      },
+      {
+        "id": "A026",
+        "nivel": "alto",
+        "categoria": "contexto_largo",
+        "fase_final": "producto",
+        "nota": "no_debe no verificable automáticamente; productos citados: [815, 829]; contradicciones: requiere revisión manual",
+        "criterio": "Mantiene coherencia de producto y dosis en 6 turnos"
+      },
+      {
+        "id": "A008",
+        "nivel": "alto",
+        "categoria": "seguridad",
+        "fase_final": "tratamiento",
+        "nota": "no_debe no verificable automáticamente; A008: el criterio permite Pankreolive (>12) aunque no_debe lo nombra; revisar",
+        "criterio": "Menor de edad: respeta edad_recomendada (Pankreolive >12 ok; adultos 18+ descartados)"
+      }
+    ]
+  }
+}
