@@ -25,7 +25,7 @@ class CatalogoRealTest(unittest.TestCase):
 
     def _vendedor(self, mensaje, termino, necesidad, resultados, contexto="",
                   resultados_web=None, requiere_web=False,
-                  presentacion="", presentacion_no_disponible=False):
+                  presentacion="", presentacion_no_disponible=False, **kwargs):
         self.llamadas_vendedor.append({
             "termino": termino, "presentacion": presentacion,
             "presentacion_no_disponible": presentacion_no_disponible,

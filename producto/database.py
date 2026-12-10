@@ -27,6 +27,7 @@ import libsql_client
 from core.config import (TURSO_URL, TURSO_TOKEN, LIMITE_PRODUCTOS,
                          MODO_PRUEBA, PRUEBA_PRODUCTOS_IDS)
 from core.logs import recortar
+from core.necesidades import expandir_necesidad
 
 logger = logging.getLogger("salus.turso")
 
@@ -79,6 +80,11 @@ def _filtro_presentacion(presentacion: str) -> tuple[str, list]:
         for patron in ("%gota%", "%gotero%", "%pipeta%"):
             condiciones.append(f"{_COMO_TOMAR_N} LIKE ?")
             parametros.append(patron)
+    if presentacion == "aceite":
+        # Los nombres pueden estar en inglés (Cod Liver Oil): la descripción
+        # española confirma la presentación aceite.
+        condiciones.append(f"{_DESCRIPCION_N} LIKE ?")
+        parametros.append("%aceite%")
     if not condiciones:
         return "", []
     return " AND (" + " OR ".join(condiciones) + ")", parametros
@@ -143,7 +149,7 @@ def _sql_busqueda(filtro_presentacion: str = "", filtro_prueba: str = "") -> str
     return f"""
 SELECT {_COLUMNAS}
 FROM productos AS p
-WHERE ({_NOMBRE_N} LIKE ? OR {_DESCRIPCION_N} LIKE ? OR {_MARCA_N} LIKE ?){filtro_presentacion}{filtro_prueba}
+WHERE ({_NOMBRE_N} LIKE ? OR {_DESCRIPCION_N} LIKE ? OR {_PARA_QUE_SIRVE_N} LIKE ? OR {_MARCA_N} LIKE ?){filtro_presentacion}{filtro_prueba}
 ORDER BY
     {_SQL_RELEVANCIA},
     {_SQL_NECESIDAD},
@@ -224,7 +230,8 @@ async def buscar_producto(termino: str, necesidad: str = "", presentacion: str =
     logger.info("Turso → consulta productos LIKE %r (normalizado, sin acentos) | necesidad=%r | presentacion=%r | limite=%d | ranking=relevancia+necesidad+stock+nombre",
                 recortar(termino_normalizado, 80), recortar(necesidad_normalizada, 80),
                 presentacion or "-", LIMITE_PRODUCTOS)
-    productos = await _consultar(sql, [termino_sql, termino_sql, termino_sql]
+    productos = await _consultar(sql, [termino_sql, termino_sql, termino_sql,
+                                       termino_sql]
                                       + parametros_presentacion
                                       + parametros_prueba
                                       + [termino_sql, termino_sql,
@@ -253,42 +260,76 @@ async def buscar_producto(termino: str, necesidad: str = "", presentacion: str =
 async def buscar_por_necesidad(necesidad: str, excluir: list | None = None,
                                presentacion: str = "") -> list:
     """
-    Busca productos por la necesidad del cliente (solo `para_que_sirve` y
-    `descripcion`), ordena por coincidencia en la ficha, stock y nombre, y
-    excluye los nombres ya ofrecidos. Si `presentacion` no está vacía, filtra
-    por coincidencia en `nombre_producto`. Se usa en seguimientos del tipo
-    "¿no tienen otro producto para el estrés?" y "quiero algo en cápsulas".
+    Busca productos por la necesidad del cliente en `para_que_sirve` y
+    `descripcion` (normalizados sin tildes), expandiendo la necesidad con el
+    diccionario general de sinónimos de `core.necesidades`. Ordena por
+    coincidencia en la ficha (para_que_sirve > descripción, número de
+    sinónimos), stock y nombre, y excluye los nombres ya ofrecidos.
     """
     necesidad_n = _sin_acentos(necesidad)
     if not necesidad_n:
         return []
-    patron = _patron_necesidad(necesidad_n)
-    penalizacion = _patron_penalizacion(necesidad_n)
+    variantes = [v for v in expandir_necesidad(necesidad_n) if v]
+    if necesidad_n not in variantes:
+        variantes.insert(0, necesidad_n)
+    condiciones = " OR ".join(
+        f"({_PARA_QUE_SIRVE_N} LIKE ? OR {_DESCRIPCION_N} LIKE ?)"
+        for _ in variantes)
+    parametros = []
+    for variante in variantes:
+        parametros += [f"%{variante}%", f"%{variante}%"]
     filtro, parametros_presentacion = _filtro_presentacion(presentacion)
     filtro_prueba, parametros_prueba = _filtro_modo_prueba()
     excluidos = {(n or "").strip().lower() for n in (excluir or []) if n}
     sql = f"""
     SELECT {_COLUMNAS}
     FROM productos AS p
-    WHERE (({_PARA_QUE_SIRVE_N} LIKE ? AND {_PARA_QUE_SIRVE_N} NOT LIKE ?)
-        OR ({_DESCRIPCION_N} LIKE ? AND {_DESCRIPCION_N} NOT LIKE ?)){filtro}{filtro_prueba}
+    WHERE ({condiciones}){filtro}{filtro_prueba}
     ORDER BY
-        CASE
-            WHEN {_PARA_QUE_SIRVE_N} LIKE ? AND {_PARA_QUE_SIRVE_N} NOT LIKE ? THEN 0
-            ELSE 1
-        END,
         {_SQL_STOCK},
         stock DESC,
         {_NOMBRE_N} ASC
     LIMIT ?
     """
-    filas = await _consultar(sql, [patron, penalizacion, patron, penalizacion]
-                                   + parametros_presentacion
-                                   + parametros_prueba
-                                   + [patron, penalizacion,
-                                      LIMITE_PRODUCTOS + len(excluidos)])
-    return [p for p in filas
-            if (p.get("nombre") or "").strip().lower() not in excluidos][:LIMITE_PRODUCTOS]
+    filas = await _consultar(
+        sql, parametros + parametros_presentacion + parametros_prueba
+        + [LIMITE_PRODUCTOS * 10])
+
+    def _coincide(texto: str, variante: str) -> bool:
+        texto = _sin_acentos(texto or "")
+        if len(variante) <= 4:
+            return re.search(rf"\b{re.escape(variante)}\b", texto) is not None
+        return variante in texto
+
+    def _hits(texto: str) -> int:
+        texto = _sin_acentos(texto or "")
+        if necesidad_n == "estres":
+            texto = texto.replace("estres oxidativo", "")
+        return sum(1 for variante in variantes if _coincide(texto, variante))
+
+    def _clave(producto: dict):
+        para = producto.get("para_que_sirve") or ""
+        descripcion = producto.get("descripcion") or ""
+        hits_para, hits_desc = _hits(para), _hits(descripcion)
+        return (
+            0 if hits_para else 1 if hits_desc else 2,
+            -hits_para,
+            -hits_desc,
+            not bool(producto.get("disponible")),
+            _sin_acentos(producto.get("nombre") or ""),
+        )
+
+    filtrados = []
+    for producto in filas:
+        if (producto.get("nombre") or "").strip().lower() in excluidos:
+            continue
+        clave = _clave(producto)
+        if clave[0] < 2:  # solo coincidencias reales, no subcadenas genéricas
+            filtrados.append((clave, producto))
+    logger.info("Turso | necesidad=%r expandida a %s | %d fila(s)",
+                recortar(necesidad_n, 80), variantes[:6], len(filtrados))
+    filtrados.sort(key=lambda par: par[0])
+    return [producto for _, producto in filtrados][:LIMITE_PRODUCTOS]
 
 def _relevancia_producto(producto: dict, terminos: list) -> int:
     """0 = nombre, 1 = marca, 2 = descripción, 3 = sin coincidencia."""

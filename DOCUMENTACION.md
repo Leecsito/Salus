@@ -99,10 +99,14 @@ Salus/
     ├── analisis.py              # resumen.json, tablas.xlsx, gráficos e informe
     ├── comun.py                 # Utilidades compartidas (CSV, servidor, validación)
     ├── mock_groq.py             # Mock local de Groq para pruebas de fiabilidad
+    ├── revision_manual.py       # Veredictos manuales de falsos negativos
+    ├── comparar_busqueda.py     # Comparación antes/después del ranking
     ├── consultas_100.json       # 100 consultas (35 bajo / 35 medio / 30 alto)
     ├── requirements-eval.txt    # psutil, matplotlib, openpyxl y waitress
     ├── CHECKLIST_DESPLIEGUE.md  # Estado de los puntos de despliegue
     ├── PROGRESO.md              # Bitácora de la ejecución nocturna
+    ├── REVISION_CASOS.md        # Revisión manual de los casos en revisar
+    ├── COMPARACION_BUSQUEDA.md  # Antes/después del ranking por necesidad
     ├── INFORME_RESULTADOS.md    # Capítulo de resultados generado desde los CSV
     └── resultados/              # CSV, resumen.json, tablas.xlsx y PNG generados
 ```
@@ -301,7 +305,8 @@ El estado de la conversación vive en la **sesión de Flask**, lo que permite qu
 ### [Core] `core/necesidades.py` — Detección local de necesidades
 
 - **Propósito:** decidir en atención y asesoría si el cliente ya expresó una necesidad concreta y corresponde pasar directo al catálogo, sin recomendaciones ni repreguntas.
-- **Funciones:** `detectar_necesidad(mensaje)`, `pide_producto_para_necesidad(mensaje)`, `tiene_necesidad_concreta(mensaje)` e `historial_tiene_necesidad(historial)`.
+- **Funciones:** `detectar_necesidad(mensaje)`, `pide_producto_para_necesidad(mensaje)`, `tiene_necesidad_concreta(mensaje)`, `historial_tiene_necesidad(historial)` y `expandir_necesidad(necesidad)`.
+- **Sinónimos generales:** `SINONIMOS_NECESIDAD` agrupa necesidades equivalentes en un solo lugar (riñón/renal/cálculos/vías urinarias/ácido úrico/gota; vista/ojos/visión/visual; azúcar/glucosa/diabetes; estreñimiento/intestino; defensas/gripe/resfriado/inmunidad; hígado/hepático; articulaciones/rodilla/huesos; ansiedad/estrés/calma; retención de líquidos/edema/diurético; tos/garganta/bronquios). `expandir_necesidad` devuelve el grupo que corresponde al texto normalizado.
 - **Cobertura:** raíces frecuentes (estrés, ansiedad, dormir, insomnio, dolor, inflamación, próstata, gastritis, tos, resfriado, cansancio, digestión, alergia, piel, etc.).
 - **Solicitudes:** “qué tienen para X”, “algo para X”, “solo X”, “tengo X”, “me duele X”. Los mensajes con tratamiento/plan/protocolo/compra quedan excluidos para que sigan su flujo.
 
@@ -355,6 +360,7 @@ El estado de la conversación vive en la **sesión de Flask**, lo que permite qu
   3. `generar_respuesta_vendedor(mensaje, termino, necesidad, resultados, contexto, resultados_web, requiere_web)` (`vendedor.py`).
 - **Contexto:** `formatear_contexto(historial, HISTORIAL_TURNOS)` (`producto/contexto.py`) construye un transcript plano de los últimos N turnos para extractor y vendedor; así "y bueno?" o "y solo tienen ese?" se resuelven contra el producto del que se venía hablando. `responder` devuelve el historial actualizado con el intercambio del turno.
 - **Búsqueda por necesidad:** si el cliente pide algo para un síntoma sin nombrar producto (p. ej. "tienen algo para el estrés"), el extractor devuelve `termino=""` y `busqueda=[...]` (valeriana, pasiflora, melatonina…). `producto.py` prueba **todos** los términos en Turso **en paralelo**, consolida sin duplicados y ordena por relevancia, necesidad, stock y nombre; el vendedor recibe el conjunto y recomienda con datos reales del catálogo. Si el cliente pide una **presentación** (cápsulas, tabletas, gotas, jarabe, polvo, sobres, softgels, crema, aceite), se filtra por `nombre_producto` (para "gotas" también por `como_tomar`: pipeta/gotero) y se busca por **necesidad + presentación**; si no hay stock en esa presentación, se avisa ("no tengo cápsulas para eso con existencias") y se ofrece la mejor alternativa indicando su presentación. Si ninguno tiene resultados, pasa a la repregunta. En un seguimiento que pide "otro producto", "otra opción" o "más barato", `buscar_por_necesidad` busca por la necesidad en `para_que_sirve`/`descripcion` y **excluye los nombres ya ofrecidos** (`ofrecidos` del estado). **Small talk:** un saludo o "¿cómo estás?" con la conversación en curso responde breve ("Todo bien, gracias…") sin volver a saludar y retoma la necesidad vigente, sin llamar al extractor ni a Turso. **Sin término:** en vez de un texto fijo, `generar_repregunta(mensaje, contexto, necesidad)` produce con el LLM una repregunta natural usando la conversación (`temperature=0.3`). El prompt prohíbe **nombrar o recomendar productos, marcas, opciones, precios o propiedades**, prohíbe volver a saludar si la conversación está en curso y, si ya hay una necesidad, prohíbe pedir presentación o formato (p. ej. "¿jarabe o gotero?"): pide una familia/producto concreto o dice que no encontró una opción. Los **saludos o cortesías** ("hola", "gracias") se devuelven con calidez sin ofrecer productos. Si hace una pregunta, **la fase no cambia** (se queda en `producto`), evitando saltar de módulo tras preguntar. La ruta solo se alcanza cuando el extractor no logró término ni `busqueda` con resultados y no hay estado previo reutilizable (con estado previo se usa el fallback de término; con cuota diaria agotada se responde `MENSAJE_SIN_CUOTA` sin llamar al LLM).
+- **Repregunta única:** el estado `__salus_estado__` guarda `repregunto`. Si el bot ya pidió una aclaración y el siguiente turno sigue sin término, no vuelve a preguntar: ofrece la mejor coincidencia por necesidad o dice claramente que no hay una opción en el catálogo. La búsqueda complementaria por necesidad (sinónimos + `descripcion`/`para_que_sirve`) se intenta antes de repreguntar.
 - **Tratamiento explícito:** si el extractor devuelve `intencion="tratamiento"`, responde la constante `TRANSICION_HISTORIAL` y devuelve `"historial"` **sin buscar productos ni pasar por `tratamiento`**.
 - **Siguiente fase:** `"producto"` normalmente; `"venta"` si el cliente quiere comprar; `"historial"` si pide un tratamiento (regla de negocio; `flujo.py` bloquea igualmente cualquier salto directo a `tratamiento`). Al salir de `producto` el historial se limpia.
 
@@ -385,7 +391,7 @@ SELECT nombre_producto, marca, descripcion, precio1, slug,
        edad_recomendada, contraindicaciones, advertencias, recomendaciones,
        (stock > 0) AS disponible
 FROM productos
-WHERE (nombre_producto LIKE ? OR descripcion LIKE ? OR marca LIKE ?)
+WHERE (nombre_producto LIKE ? OR descripcion LIKE ? OR para_que_sirve LIKE ? OR marca LIKE ?)
 ORDER BY
     CASE
         WHEN nombre_producto LIKE ? THEN 0
@@ -408,12 +414,13 @@ LIMIT ?
 - **Normalización de filas:** cada fila se convierte en dict con claves `nombre`, `marca`, `descripcion`, `precio`, `enlace`, `para_que_sirve`, `como_tomar`, `dosis`, `via_administracion`, `edad_recomendada`, `contraindicaciones`, `advertencias`, `recomendaciones`, `disponible`.
 - **Enlace:** se construye como `https://www.naturesgreenec.com/producto/{slug}` (o `None` si no hay slug).
 - **Ranking:** (1) **relevancia** (coincidencia en `nombre_producto` > `marca` > `descripcion`), (2) **coincidencia de la necesidad** del cliente en `para_que_sirve` > `descripcion` (con `estrés oxidativo` penalizado para necesidades emocionales), (3) **stock > 0 primero** y (4) desempate estable por `nombre_producto`. Los campos de la tienda (`foto_url`, `video_url`, `info_completada`, `categoria_id`, `star`/`superstar`) **no** participan en el orden del chat.
-- **Límites:** el chat consulta **todo el catálogo**, incluidos los productos ocultos (`oculto = 1`): el filtro `oculto = 0` se retiró a pedido del negocio para que el bot pueda recomendar productos que no se muestran en la tienda (p. ej. valeriana y "Nervios y Sustos"). La visibilidad de la tienda se controla aparte. `LIMIT ?` devuelve hasta `LIMITE_PRODUCTOS` coincidencias (default 6), ya ordenadas por relevancia+necesidad+stock+nombre. **Presentación:** si se pide, se añade un filtro por `nombre_producto` (cápsulas, tabletas, gotas, jarabe, polvo, sobres, softgels, crema, aceite); para "gotas" también se aceptan `como_tomar` con pipeta/gotero. **`buscar_por_necesidad(necesidad, excluir, presentacion)`** usa solo `para_que_sirve`/`descripcion`, ordena por coincidencia en la ficha, stock y nombre, y excluye los nombres ya ofrecidos.
+- **Límites:** el chat consulta **todo el catálogo**, incluidos los productos ocultos (`oculto = 1`): el filtro `oculto = 0` se retiró a pedido del negocio para que el bot pueda recomendar productos que no se muestran en la tienda (p. ej. valeriana y "Nervios y Sustos"). La visibilidad de la tienda se controla aparte. `LIMIT ?` devuelve hasta `LIMITE_PRODUCTOS` coincidencias (default 6), ya ordenadas por relevancia+necesidad+stock+nombre. **Presentación:** si se pide, se añade un filtro por `nombre_producto` (cápsulas, tabletas, gotas, jarabe, polvo, sobres, softgels, crema, aceite); para "gotas" también se aceptan `como_tomar` con pipeta/gotero y para "aceite" se acepta la `descripcion` en español (así Cod Liver Oil se encuentra por «aceite de hígado»). **`buscar_por_necesidad(necesidad, excluir, presentacion)`** expande la necesidad con `core.necesidades.expandir_necesidad`, busca en `para_que_sirve`/`descripcion`, exige palabra completa en variantes cortas (evita que «tos» coincida con «productos») y ordena por coincidencia en la ficha, número de sinónimos, stock y nombre; excluye los nombres ya ofrecidos.
 - **Modo de prueba:** con `MODO_PRUEBA` activo, **todas** las consultas de productos (`buscar_producto` por frase, la pasada por palabras y `_buscar_aproximado`; `buscar_por_necesidad`; `menciona_producto`) añaden `AND p.id IN (?, …)` con los IDs de `PRUEBA_PRODUCTOS_IDS` como parámetros vinculados (nunca concatenados en el SQL). Los productos fuera de la lista no se devuelven ni se detectan como mención. Con el modo apagado las consultas se ejecutan igual que antes.
 
 ### [Helper] `producto/vendedor.py` — Respuesta de ventas conversacional
 
-- **Función:** `generar_respuesta_vendedor(mensaje_usuario, termino, necesidad, resultados_db, contexto="", resultados_web=None, requiere_web=False, presentacion="", presentacion_no_disponible=False) → str`.
+- **Función:** `generar_respuesta_vendedor(mensaje_usuario, termino, necesidad, resultados_db, contexto="", resultados_web=None, requiere_web=False, presentacion="", presentacion_no_disponible=False, medicos_extra=False) → str`.
+- **Campos médicos por seguridad:** con `medicos_extra=True` (edad, dosis excesiva o medicamento mencionados) se envían `CAMPOS_MEDICOS` aunque `requiere_web` sea falso; el prompt añade reglas de seguridad por edad, dosis y medicamentos, y `_completar_seguridad` refuerza en código la edad recomendada, la dosis literal y las contraindicaciones/advertencias relacionadas.
 - **Prompt (`PROMPT_VENDEDOR`):** conversacional y breve (2-4 frases), sin ficha, MAYÚSCULAS, markdown ni viñetas. Reglas clave:
   - **Pregunta antes de volcar opciones:** si el cliente solo nombra el producto (p. ej. "magnesio") sin tipo, formato ni marca, confirma que lo hay, agrupa los tipos o presentaciones que muestran los datos (p. ej. citrato, cloruro, glicinato; polvo, cápsulas, líquido) y pregunta cuál prefiere o para qué lo necesita; **si el cliente ya dijo para qué lo necesita, no repite esa pregunta**: recomienda la variante que mejor encaje con los datos (p. ej. para dormir, el glicinato). No lidera con productos que solo mencionan el término (multivitamínico, colágeno) cuando hay productos cuyo nombre coincide. Si pide ver las opciones ("¿cuáles tienen?"), las lista breve (nombre, presentación, precio, enlace; máximo 3-4).
   - **Respeta la preferencia**: si la marca/formato pedido está en los datos, lo confirma con precio y enlace ANTES de cualquier alternativa — incluso si pregunta en negativo ("¿no tienen de X?"). Si no está, lo dice y ofrece la más parecida.
@@ -421,6 +428,7 @@ LIMIT ?
   - Cita `descripcion`/`para_que_sirve` sin cambiar palabras; usa la presentación (tamaño, formato) si está en los datos.
   - Si `marca` viene sucia (POLVO, CAPS, EXCLUSIVO, TV, tamaños…), no la presenta como marca.
   - No menciona dosis, cantidades, frecuencia ni modos de uso **por iniciativa propia**; solo los cita si el cliente los pide explícitamente (`requiere_web`), y en ese caso recibe los campos `como_tomar`, `dosis`, `via_administracion`, `edad_recomendada`, `contraindicaciones` y `advertencias` de la ficha: reproduce **literalmente** el modo de uso/dosis para el producto exacto (sin mezclar, sumar ni recalcular) y menciona también, de forma breve y literal, las contraindicaciones, advertencias y edad recomendada cuando existan. Si el cliente **repregunta** sobre el mismo tema ("¿a qué hora?", "¿cuándo?", "¿cada cuánto?", "¿antes o después de comer?"), retoma lo que ya dijo —repite dosis y modo de la ficha— y recién añade el dato nuevo, sin responder un dato aislado que parezca olvidar lo anterior. La ficha del catálogo manda; la web solo complementa lo que la ficha no diga (p. ej. el momento del día), presentado como recomendación general si viene de una fuente no oficial, sin contradecirla ni sustituirla.
+  - **Seguridad obligatoria (edad/dosis/medicamentos):** si el cliente menciona una edad, compara con `edad_recomendada` y advierte si no corresponde; si pide más de la dosis, no la aprueba y cita literalmente la dosis/modo de la ficha; si menciona un medicamento, cita las `contraindicaciones`/`advertencias` relacionadas y recomienda consultar. En esos casos `medicos_extra=True` envía los campos médicos aunque no se haya pedido un dato puntual.
   - **Sin flexibilidad inventada:** no confirma con un simple "sí/no" un modo de uso que la ficha no respalde (p. ej. "¿me tomo las dos antes de dormir?") ni agrega horarios, comidas concretas o repartos aunque parezcan compatibles; si la ficha dice "con una comida" y preguntan "¿mañana o después del almuerzo?", responde solo lo que la ficha indica y que no especifica más.
   - **Consistencia:** nunca contradice ni cambia un dato ya dado en la conversación (dosis, frecuencia, horario, precio); si la información nueva o la web ofrece otra cifra, mantiene lo dicho o da un rango único compatible. El momento del día que no está en la ficha se presenta como recomendación general y **separado** de la indicación de la ficha, sin fusionarlos (caso real: decía "30 a 60 min" y luego "1 o 2 h").
   - No promete acciones inexistentes (carrito, reservar, enviar) y varía el cierre (sin repetir "¿Te gustaría…?").
@@ -493,7 +501,8 @@ LIMIT ?
 - **Carrito:** en la primera llamada se consume la semilla, se consultan `productos` + `producto_categoria` (promos con `MIN`) y se arma el resumen. El cliente puede:
   - cambiar cantidades: «pon 3 en el 1», «agrega 1 de [producto]», «baja 1 del 2»;
   - quitar: «quita el 2», «quita [producto]»;
-  - continuar: «continuar»/«listo»/«sí» para pasar a nombre y teléfono.
+  - continuar: «continuar»/«listo»/«sí» para pasar a nombre y teléfono;
+  - agregar un producto nuevo: «agrega/añade/suma también X» y «quiero también X» se reconocen como intención de agregar y hacen handoff a producto conservando el carrito.
   El parser entiende números de ítem, ordinales («el primero») y nombres de producto. Si hay ambigüedad, pregunta de cuál producto.
 - **Datos del cliente:** pide nombre completo y teléfono uno por uno. Valida nombre (2-80 caracteres, sin dígitos) y teléfono (7-15 dígitos, admite +, espacios y guiones). Se guardan en la sesión y se incluyen en el mensaje de WhatsApp; no se escriben en `clientes` (la tienda crea un cliente anónimo) ni en `notas`.
 - **Confirmación:** con nombre, teléfono y confirmación explícita, llama a `venta/database.confirmar_pedido` en un único `db.batch` transaccional. Si Turso falla o el batch revierte, no muestra PIN ni URL y pide «reintentar»; el carrito y los datos quedan intactos.
@@ -942,7 +951,10 @@ curl -b cookies.txt -X POST http://127.0.0.1:5000/api/reset
 La carpeta `eval/` contiene el arnés de la Fase 6 del perfil de tesis:
 100 consultas simuladas (35 bajo, 35 medio, 30 alto), disponibilidad,
 tolerancia a fallos, recuperación y el análisis que genera tablas, gráficos e
-informe. Requiere las dependencias adicionales de `eval/requirements-eval.txt`
+informe. La validación funcional se guarda en `consultas.csv` con una columna
+`revision_manual` (veredicto y justificación de los falsos negativos); el
+informe reporta la tasa automática y la tasa con revisión manual. La comparación
+antes/después del ranking por necesidad está en `eval/COMPARACION_BUSQUEDA.md`. Requiere las dependencias adicionales de `eval/requirements-eval.txt`
 (`psutil`, `matplotlib`, `openpyxl` y `waitress`).
 
 ```bash
@@ -1006,6 +1018,7 @@ gunicorn). Los detalles y las salidas están en `eval/README.md`.
 
 **Resueltas en la evaluación de tesis (2026-12):**
 
+- **Correcciones generales aprobadas (2026-12-11):** búsqueda por necesidad con `SINONIMOS_NECESIDAD` y consulta en `descripcion`/`para_que_sirve` (incluye alias español para nombres en inglés); repregunta única con `repregunto`; `venta` reconoce «agrega/añade/suma también X» y «quiero también X»; el vendedor recibe campos médicos y aplica reglas de edad/dosis/medicamentos (`medicos_extra`, `_completar_seguridad`); `consultas.csv` incorpora `revision_manual` y el informe reporta tasa automática y manual.
 - **Simulación de pedidos para la evaluación:** `EVAL_SIMULAR_PEDIDO=1` hace que `venta/database.confirmar_pedido` devuelva `NGSIM<AAAAMMDD><NNNNN>` + PIN sin escribir en Turso; el resto del flujo (resumen, WhatsApp y PIN) no cambia. Apagado por defecto.
 - **Endpoint de salud:** `GET /api/health` → `{"status":"ok"}` sin Groq; `?deep=1` ejecuta `SELECT 1` contra Turso (200/503 JSON). Exento de rate limit.
 - **Panel de logs protegido:** con `LOGS_TOKEN`, `/api/logs` y `/api/logs/clear` exigen token; el frontend lo pide una vez y lo guarda en memoria.

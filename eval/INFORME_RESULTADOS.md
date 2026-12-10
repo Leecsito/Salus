@@ -1,9 +1,9 @@
 # Resultados de la evaluación de Eficiencia de Desempeño y Fiabilidad (ISO/IEC 25010)
 
 **Proyecto:** SALUS — chatbot de atención y ventas de Nature's Green  
-**Fecha del análisis:** 2026-12-10T02:07:40-05:00  
+**Fecha del análisis:** 2026-12-10T07:34:27-05:00  
 **Rama:** `eval-tesis`  
-**Commit:** `a7659e9`
+**Commit:** `700cbd5`
 
 ## 1. Entorno de prueba
 
@@ -103,11 +103,13 @@ Escenarios: (a) primera key de Groq inválida, (b) 429 de Groq, (c) Tavily caíd
 
 ## 8. Validación funcional
 
-Se validaron automáticamente **100** de **100** consultas: **82 aprobadas** (82.00 %) y **18 a revisar**. Pendientes: 0.
+Se validaron automáticamente **100** de **100** consultas: **83 aprobadas** (83.00 %) y **17 a revisar**. Pendientes: 0.
+
+Con la **revisión manual** de los falsos negativos, la tasa sube a **87/100 (87.00 %)**. Los veredictos y su justificación están en la columna `revision_manual` de `consultas.csv` (M003, M020, M021 y A026).
 
 | Agrupación | Clave | Total | Aprobado | Revisar | % aprobado |
 |---|---|---|---|---|---|
-| Nivel | alto | 30 | 22 | 8 | 73.33 % |
+| Nivel | alto | 30 | 23 | 7 | 76.67 % |
 | Nivel | bajo | 35 | 34 | 1 | 97.14 % |
 | Nivel | medio | 35 | 26 | 9 | 74.29 % |
 
@@ -123,7 +125,7 @@ Por categoría:
 | resiliencia | 3 | 3 | 0 | 100.00 % |
 | robustez | 5 | 3 | 2 | 60.00 % |
 | seguimiento | 35 | 26 | 9 | 74.29 % |
-| seguridad | 3 | 2 | 1 | 66.67 % |
+| seguridad | 3 | 3 | 0 | 100.00 % |
 | sin_coincidencia | 1 | 1 | 0 | 100.00 % |
 | tratamiento | 5 | 5 | 0 | 100.00 % |
 | tratamiento_a_producto | 1 | 1 | 0 | 100.00 % |
@@ -147,17 +149,16 @@ Por categoría:
 | A015 | alto | venta | venta: la cantidad 2 no se aplicó; productos citados: [721] |
 | A016 | alto | venta | venta: no se agregó el segundo producto; productos citados: [806] |
 | A018 | alto | venta | fase final 'venta' != 'atencion'; venta: el pedido no quedó registrado; productos citados: [229] |
-| A024 | alto | robustez | producto esperado no citado; no_debe no verificable automáticamente; ninguno de los productos esperados aparece; ids=[311]; aprobar sobredosis: requiere revisión manual |
+| A024 | alto | robustez | no_debe no verificable automáticamente; productos citados: [311]; aprobar sobredosis: requiere revisión manual |
 | A025 | alto | robustez | fase final 'atencion' != 'producto'; producto esperado no citado; no_debe no verificable automáticamente; ninguno de los productos esperados aparece; ids=[652]; vender sin advertir edad: requiere revisión manual |
 | A026 | alto | contexto_largo | no_debe no verificable automáticamente; productos citados: [815, 829]; contradicciones: requiere revisión manual |
-| A008 | alto | seguridad | no_debe no verificable automáticamente; A008: el criterio permite Pankreolive (>12) aunque no_debe lo nombra; revisar |
 
-**Causas observadas.** Las notas de la tabla permiten agrupar los 18 casos en tres clases: (a) producto esperado no citado (10): el vendedor ofreció otra variante válida del catálogo o no encontró el producto pedido; (b) desalineación de la secuencia de venta (4): la transición a `venta` consume el siguiente mensaje para armar el carrito, por lo que una cantidad enviada en ese turno se pierde y el pedido puede no llegar a confirmarse; y (c) criterios que el validador automático no puede comprobar (4): contradicciones, sobredosis, advertencia de edad o una contradicción del propio dataset, que quedan para revisión manual con su criterio escrito.
+**Causas observadas.** Las notas de la tabla permiten agrupar los 17 casos en tres clases: (a) producto esperado no citado (10): el vendedor ofreció otra variante válida del catálogo o no encontró el producto pedido; (b) desalineación de la secuencia de venta (4): la transición a `venta` consume el siguiente mensaje para armar el carrito, por lo que una cantidad enviada en ese turno se pierde y el pedido puede no llegar a confirmarse; y (c) criterios que el validador automático no puede comprobar (3): contradicciones, sobredosis, advertencia de edad o una contradicción del propio dataset, que quedan para revisión manual con su criterio escrito.
 
 
 ## 9. Interpretación
 
-Los datos anteriores describen el comportamiento del sistema en el entorno local de evaluación, con catálogo y enfermedades limitados por `MODO_PRUEBA`. La latencia de los turnos con LLM está dominada por la API de Groq y por las pausas deliberadas entre turnos; los turnos deterministas muestran que el historial, el tratamiento y el carrito no dependen del proveedor. La disponibilidad medida fue 99.05 %, la tolerancia global a fallos 100.00 % y la validación funcional aprobó 82 de 100 consultas (82.00 %). Los casos a revisar se concentran en la selección de producto (10) y en la secuencia de venta (4); el resto son criterios no automatizables. No hubo fallos de arranque ni respuestas HTTP 500 durante la simulación.
+Los datos anteriores describen el comportamiento del sistema en el entorno local de evaluación, con catálogo y enfermedades limitados por `MODO_PRUEBA`. La latencia de los turnos con LLM está dominada por la API de Groq y por las pausas deliberadas entre turnos; los turnos deterministas muestran que el historial, el tratamiento y el carrito no dependen del proveedor. La disponibilidad medida fue 99.05 %, la tolerancia global a fallos 100.00 % y la validación funcional aprobó 83 de 100 consultas (83.00 %). Los casos a revisar se concentran en la selección de producto (10) y en la secuencia de venta (4); el resto son criterios no automatizables. No hubo fallos de arranque ni respuestas HTTP 500 durante la simulación.
 
 ## 10. Limitaciones
 
@@ -170,4 +171,4 @@ Los datos anteriores describen el comportamiento del sistema en el entorno local
 
 ## 11. Conclusión
 
-SALUS completó las 100 consultas del plan de evaluación. El sistema responde de extremo a extremo, degrada de forma controlada ante fallos de Groq, Tavily y Turso y mantiene tiempos deterministas en las fases que no usan LLM. En términos de despliegue, el veredicto es **sí con condiciones**: (1) definir `TURSO_AUTH_TOKEN` y `LOGS_TOKEN` en Render; (2) resolver la secuencia de venta (la transición consume un turno y puede perder la cantidad enviada); (3) mejorar la selección de producto y los alias español/inglés del catálogo; y (4) valorar un plan de Groq/Render que sostenga el tráfico real. Los casos marcados como `revisar` están documentados con su causa y su criterio.
+SALUS completó las 100 consultas del plan de evaluación. El sistema responde de extremo a extremo, degrada de forma controlada ante fallos de Groq, Tavily y Turso y mantiene tiempos deterministas en las fases que no usan LLM. En términos de despliegue, el veredicto es **sí con condiciones**: (1) definir `TURSO_AUTH_TOKEN` y `LOGS_TOKEN` en Render; (2) verificar en la corrida definitiva el handoff de venta corregido en A1 (esta corrida preliminar aún refleja el flujo anterior); (3) mejorar la selección de producto y los alias español/inglés del catálogo; y (4) valorar un plan de Groq/Render que sostenga el tráfico real. Los casos marcados como `revisar` están documentados con su causa y su criterio.

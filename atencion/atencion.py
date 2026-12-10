@@ -6,14 +6,30 @@ empatía y clasifica la necesidad del cliente para decidir la siguiente fase.
 """
 import json
 import logging
+import re
 from core.config import HISTORIAL_TURNOS
 from core.groq_cliente import llamar_groq
 from core.logs import recortar
-from core.necesidades import pide_producto_para_necesidad
+from core.necesidades import normalizar, pide_producto_para_necesidad
 from producto.contexto import ultimos_mensajes_texto
 from producto.producto import responder as responder_producto
 
 logger = logging.getLogger("salus.atencion")
+
+_RE_EDAD = re.compile(r"\b(\d{1,2})\s*(?:anos|años)\b")
+
+
+def _pide_producto_con_edad(mensaje: str) -> bool:
+    """Edad + pedido explícito de producto: el catálogo debe aplicar seguridad."""
+    plano = normalizar(mensaje)
+    if any(palabra in plano for palabra in ("tratamiento", "plan", "protocolo")):
+        return False
+    if not _RE_EDAD.search(plano):
+        return False
+    if "hace" in plano:
+        return False
+    return any(verbo in plano for verbo in
+               ("quiero", "tienen", "venden", "dame", "busco", "necesito"))
 
 PROMPT_SISTEMA_RECEPCION = """Eres el recepcionista virtual de Nature's Green. Hablas con calidez, empatía genuina y cercanía, como alguien que realmente se preocupa por la persona. Nunca suenas frío, robótico ni insistente. Tu objetivo es acompañar al cliente en la conversación hasta descubrir exactamente qué necesita, sin apresurarlo. Tus respuestas son siempre cortas: máximo 1-2 frases, sin rodeos ni texto de relleno.
 
@@ -88,6 +104,13 @@ def responder(mensaje_usuario: str, historial: list):
       fase arranca con su propio prompt de sistema); si se queda en "atencion"
       se conserva.
     """
+    # Edad + producto explícito: se consulta el catálogo para aplicar la
+    # seguridad por edad (el clasificador a veces lo deja en "pendiente").
+    if _pide_producto_con_edad(mensaje_usuario):
+        logger.info("Atención | edad + pedido de producto → handoff directo a producto | user=%r",
+                    recortar(mensaje_usuario))
+        return _handoff_producto(mensaje_usuario, historial)
+
     # Necesidad concreta + pedido: el catálogo manda; atención no recomienda.
     if pide_producto_para_necesidad(mensaje_usuario):
         logger.info("Atención | necesidad concreta → handoff directo a producto | user=%r",

@@ -65,7 +65,7 @@ class SecuenciaManualTest(unittest.TestCase):
 
         def fake_vendedor(mensaje, termino, necesidad, resultados, contexto="",
                           resultados_web=None, requiere_web=False,
-                          presentacion="", presentacion_no_disponible=False):
+                          presentacion="", presentacion_no_disponible=False, **kwargs):
             llamadas["vendedor"] += 1
             llamadas["mensajes"].append(mensaje)
             nombre = resultados[0]["nombre"] if resultados else "sin resultados"
@@ -158,7 +158,7 @@ class ReferenciasRecientesTest(unittest.TestCase):
 
         def fake_vendedor(mensaje, termino, necesidad, resultados, contexto="",
                           resultados_web=None, requiere_web=False,
-                          presentacion="", presentacion_no_disponible=False):
+                          presentacion="", presentacion_no_disponible=False, **kwargs):
             llamadas["vendedor"].append({
                 "mensaje": mensaje,
                 "termino": termino,

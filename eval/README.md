@@ -54,7 +54,7 @@ python eval/simulador.py --revalidar             # recalcular consultas.csv sin 
 |---------|-----------|
 | `turnos.csv` | Una fila por turno: latencia, HTTP, fase, respuesta recortada, error. |
 | `turnos_full.jsonl` | Respuesta completa por turno (sin el recorte de 500) para `--revalidar`. |
-| `consultas.csv` | Validación funcional por consulta (`aprobado`/`revisar`). |
+| `consultas.csv` | Validación funcional por consulta (`aprobado`/`revisar`) y columna `revision_manual` con veredicto y justificación. |
 | `recursos.csv` | CPU, RSS y memoria del proceso cada 1 s. |
 | `disponibilidad.csv` | Monitor de Render: status y latencia cada 60 s. |
 | `tolerancia.csv` y `tolerancia_resumen.csv` | Fallos controlados por escenario. |
@@ -63,7 +63,8 @@ python eval/simulador.py --revalidar             # recalcular consultas.csv sin 
 | `eventos_cuota.csv` | Esperas por cuota agotada de Groq. |
 
 El informe final se escribe en `eval/INFORME_RESULTADOS.md` y la bitácora de la
-noche en `eval/PROGRESO.md`.
+noche en `eval/PROGRESO.md`. La comparación antes/después del ranking por
+necesidad está en `eval/COMPARACION_BUSQUEDA.md`.
 
 ## Notas metodológicas
 
@@ -86,6 +87,9 @@ noche en `eval/PROGRESO.md`.
 - **Validación funcional:** `producto_ok` acepta el nombre, la marca + palabra
   clave y alias en español de la `descripcion` (p. ej. «hígado de bacalao» para
   Cod Liver Oil), normalizados sin tildes. Una mención negada no cuenta.
+- **Revisión manual:** `consultas.csv` incluye `revision_manual` con el veredicto
+  y la justificación de los falsos negativos; `eval/analisis.py` reporta la tasa
+  automática y la manual. El detalle está en `eval/REVISION_CASOS.md`.
 - **`--revalidar`:** recalcula `consultas.csv` sin llamar a SALUS; usa
   `turnos_full.jsonl` cuando existe y conserva la validación previa de filas
   antiguas truncadas a 500 caracteres.

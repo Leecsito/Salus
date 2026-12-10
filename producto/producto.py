@@ -27,9 +27,10 @@ from core.sesion import MARCADOR_ESTADO, compactar_historial
 from producto.contexto import formatear_contexto
 from producto.extractor import extraer_termino
 from producto.database  import (buscar_producto, buscar_por_necesidad,
-                                menciona_producto, ordenar_resultados)
+                                menciona_producto, ordenar_resultados,
+                                _relevancia_producto)
 from producto.buscador  import buscar_en_web
-from producto.vendedor   import generar_respuesta_vendedor
+from producto.vendedor   import generar_respuesta_vendedor, requiere_campos_medicos
 from venta.preparacion   import preparar_venta
 
 logger = logging.getLogger("salus.producto")
@@ -357,6 +358,8 @@ def _producto_tiene_presentacion(producto: dict, presentacion: str) -> bool:
     if presentacion == "gotas":
         como = _normalizar(producto.get("como_tomar") or "")
         return any(palabra in como for palabra in ("gota", "gotero", "pipeta"))
+    if presentacion == "aceite":
+        return "aceite" in _normalizar(producto.get("descripcion") or "")
     return False
 
 
@@ -413,6 +416,18 @@ def _producto_elegido(texto: str, resultados: list, vigente_previo: str,
         orden = {id(producto): indice for indice, producto in enumerate(resultados)}
         return min(mencionados, key=lambda producto: orden.get(id(producto), 10**9))
     return None
+
+def _unir_resultados(*listas: list) -> list:
+    """Une listas de productos sin duplicar por nombre; conserva el orden."""
+    vistos, salida = set(), []
+    for lista in listas:
+        for producto in lista:
+            nombre = producto.get("nombre") or ""
+            if nombre and nombre not in vistos:
+                vistos.add(nombre)
+                salida.append(producto)
+    return salida[:LIMITE_PRODUCTOS]
+
 
 def _consolidar_resultados(por_termino: list, terminos: list, necesidad: str) -> list:
     """Une resultados de varios términos, deduplica y ordena por el ranking del chat."""
@@ -502,6 +517,7 @@ def _leer_estado(historial: list) -> dict:
                 estado["ofrecidos"] = []
             if not isinstance(estado.get("presentacion"), str):
                 estado["presentacion"] = ""
+            estado["repregunto"] = bool(estado.get("repregunto"))
             return estado
     return {}
 
@@ -519,7 +535,8 @@ def _guardar_estado(historial: list, termino: str, necesidad: str,
                     ofrecidos: list | None = None, presentacion: str = "",
                     ultimo_ofrecido: str = "",
                     producto_actual: dict | None = None,
-                    ofrecidos_recientes: list | None = None) -> list:
+                    ofrecidos_recientes: list | None = None,
+                    repregunto: bool = False) -> list:
     """
     Reemplaza el estado compacto y recorta el historial a los últimos turnos.
 
@@ -548,15 +565,19 @@ def _guardar_estado(historial: list, termino: str, necesidad: str,
                    "necesidad": necesidad,
                    "presentacion": presentacion,
                    "ofrecidos": _acotar_ofrecidos(ofrecidos or []),
-                   "ofrecidos_recientes": recientes},
+                   "ofrecidos_recientes": recientes,
+                   "repregunto": bool(repregunto)},
                   ensure_ascii=False)}
     return compactar_historial(list(historial) + [estado])
 
 
-def _salida(producto_actual: dict | None, recientes: list) -> dict:
+def _salida(producto_actual: dict | None, recientes: list,
+            presentacion: str = "", repregunto: bool = False) -> dict:
     """Resultado interno de `ejecutar_busqueda_producto` para `responder`."""
     return {"producto_actual": producto_actual,
-            "ofrecidos_recientes": _normalizar_recientes(recientes)}
+            "ofrecidos_recientes": _normalizar_recientes(recientes),
+            "presentacion": presentacion,
+            "repregunto": bool(repregunto)}
 
 def _parece_dato_puntual(mensaje: str) -> bool:
     """Detección local barata de preguntas de dato puntual (fallback del extractor)."""
@@ -634,9 +655,13 @@ def responder(mensaje_usuario: str, historial: list):
     if isinstance(salida, dict) and "producto_actual" in salida:
         producto_actual = salida.get("producto_actual")
         recientes = salida.get("ofrecidos_recientes") or ultimo.get("ofrecidos_recientes", [])
+        presentacion_estado = salida.get("presentacion", presentacion)
+        repregunto = bool(salida.get("repregunto"))
     else:
         producto_actual = salida
         recientes = ultimo.get("ofrecidos_recientes", [])
+        presentacion_estado = presentacion
+        repregunto = False
     if isinstance(producto_actual, str):
         producto_actual = {"nombre": producto_actual, "slug": ""} if producto_actual else None
 
@@ -669,9 +694,10 @@ def responder(mensaje_usuario: str, historial: list):
         # Siempre se guarda un estado: producto elegido o "ninguno".
         historial_actualizado = _guardar_estado(
             historial_actualizado, termino, necesidad, ofrecidos,
-            presentacion=presentacion,
+            presentacion=presentacion_estado,
             producto_actual=producto_actual,
-            ofrecidos_recientes=recientes)
+            ofrecidos_recientes=recientes,
+            repregunto=repregunto)
 
     return respuesta, siguiente_fase, historial_actualizado
 
@@ -691,7 +717,7 @@ async def ejecutar_busqueda_producto(mensaje_usuario: str, contexto: str = "",
     producto_previo = _producto_actual_previo(ultimo)
     vigente_previo = (producto_previo or {}).get("nombre", "")
     termino_previo = vigente_previo or str(ultimo.get("termino") or "")
-    presentacion = presentacion or detectar_presentacion(mensaje_usuario) or ultimo.get("presentacion", "")
+    presentacion = presentacion or detectar_presentacion(mensaje_usuario)
     inicio = time.perf_counter()
     logger.info("Producto | mensaje=%r | contexto=%r | presentacion=%r",
                 recortar(mensaje_usuario), recortar(contexto, 120), presentacion)
@@ -705,7 +731,7 @@ async def ejecutar_busqueda_producto(mensaje_usuario: str, contexto: str = "",
         else:
             respuesta = "Todo bien, gracias. ¿Seguimos con lo que estabas viendo?"
         logger.info("Producto | small talk → respuesta breve | tema=%r", recortar(tema or "", 80))
-        return respuesta, "producto", str(ultimo.get("termino") or termino_previo), ultimo.get("necesidad", ""), ofrecidos_previos, _salida(producto_previo, recientes_previos)
+        return respuesta, "producto", str(ultimo.get("termino") or termino_previo), ultimo.get("necesidad", ""), ofrecidos_previos, _salida(producto_previo, recientes_previos, presentacion)
 
     # Paso 1: Extraer término, necesidad e intención. Si es un seguimiento claro
     # sobre el producto en curso y no menciona otro producto del catálogo, se
@@ -747,7 +773,7 @@ async def ejecutar_busqueda_producto(mensaje_usuario: str, contexto: str = "",
         logger.info("Producto | intencion=tratamiento → derivando a historial clínico")
         logger.info("Producto resuelto | %.0f ms | siguiente=historial | respuesta=%r",
                     (time.perf_counter() - inicio) * 1000, recortar(TRANSICION_HISTORIAL, 200))
-        return TRANSICION_HISTORIAL, "historial", "", "", [], _salida(None, recientes_previos)
+        return TRANSICION_HISTORIAL, "historial", "", "", [], _salida(None, recientes_previos, presentacion)
 
     siguiente_fase = "venta" if intencion == "venta" else "producto"
 
@@ -797,7 +823,7 @@ async def ejecutar_busqueda_producto(mensaje_usuario: str, contexto: str = "",
                          "¿Quieres que busque otra cosa?")
             logger.info("Producto resuelto | %.0f ms | siguiente=producto | respuesta=%r",
                         (time.perf_counter() - inicio) * 1000, recortar(respuesta, 200))
-            return respuesta, "producto", termino, necesidad, ofrecidos_previos, _salida(producto_previo, recientes_previos)
+            return respuesta, "producto", termino, necesidad, ofrecidos_previos, _salida(producto_previo, recientes_previos, presentacion)
     elif presentacion and vigente_previo and not termino:
         # Cambio de presentación sobre el vigente. Solo cuando el extractor no
         # devolvió un término explícito: si lo devolvió, ese término manda.
@@ -851,18 +877,28 @@ async def ejecutar_busqueda_producto(mensaje_usuario: str, contexto: str = "",
             if de_presentacion:
                 resultados_db = de_presentacion
 
-        # El término explícito manda, pero si no existe en la presentación
-        # pedida se busca una alternativa por necesidad + presentación en vez
-        # de devolver un producto de otra presentación.
+        # El término explícito manda. Si no existe en la presentación pedida, se
+        # busca una alternativa por necesidad; si no hay, se conserva el
+        # producto real y el vendedor avisa de la presentación (no se pierde el
+        # turno ni se repregunta).
         if (presentacion and presentacion_no_disponible and resultados_db
                 and not any(_producto_tiene_presentacion(p, presentacion)
                             for p in resultados_db)):
-            resultados_db, presentacion_no_disponible = await _buscar_alternativas_necesidad(
-                necesidad, ofrecidos_previos, presentacion)
-            termino = necesidad if resultados_db else ""
-            termino_vendedor = necesidad
-            logger.info("Producto | término sin presentación=%r → alternativa por necesidad → %d resultado(s)",
-                        presentacion, len(resultados_db))
+            alternativas, alt_no_disponible = ([], False)
+            if necesidad:
+                alternativas, alt_no_disponible = await _buscar_alternativas_necesidad(
+                    necesidad, ofrecidos_previos, presentacion)
+            if alternativas:
+                resultados_db = alternativas
+                presentacion_no_disponible = alt_no_disponible
+                termino = necesidad
+                termino_vendedor = necesidad
+                logger.info("Producto | término sin presentación=%r → alternativa por necesidad → %d resultado(s)",
+                            presentacion, len(resultados_db))
+            else:
+                presentacion_no_disponible = True
+                logger.info("Producto | término sin presentación=%r y sin alternativa por necesidad → se conserva %r y se avisa",
+                            presentacion, recortar(termino, 80))
     elif presentacion and necesidad:
         resultados_db, presentacion_no_disponible = await _buscar_alternativas_necesidad(
             necesidad, ofrecidos_previos, presentacion)
@@ -870,6 +906,38 @@ async def ejecutar_busqueda_producto(mensaje_usuario: str, contexto: str = "",
         termino_vendedor = necesidad
         logger.info("Producto | presentación=%r + necesidad=%r → %d resultado(s)",
                     presentacion, recortar(necesidad, 80), len(resultados_db))
+
+    # Búsqueda complementaria por necesidad: sinónimos + descripción y
+    # para_que_sirve en español. Si no hay término explícito, las coincidencias
+    # por necesidad van primero; si lo hay, se añaden como alternativas.
+    if necesidad and not buscar_alternativas:
+        resultados_necesidad = await buscar_por_necesidad(
+            necesidad, excluir=ofrecidos_previos, presentacion=presentacion)
+        if resultados_necesidad:
+            if not resultados_db:
+                resultados_db = resultados_necesidad
+                termino = necesidad
+                termino_vendedor = necesidad
+            elif terminos_busqueda:
+                # Sin término explícito: las coincidencias por necesidad van
+                # primero y los términos del extractor se añaden después.
+                resultados_db = _unir_resultados(
+                    resultados_necesidad, resultados_db)
+                termino = necesidad
+                termino_vendedor = necesidad
+            elif termino and any(
+                    _relevancia_producto(p, [termino]) < 3
+                    for p in resultados_db):
+                resultados_db = _consolidar_resultados(
+                    [resultados_db, resultados_necesidad], [termino], necesidad)
+            else:
+                # Término explícito sin coincidencia real: la necesidad manda.
+                resultados_db = _unir_resultados(
+                    resultados_necesidad, resultados_db)
+                termino = necesidad
+                termino_vendedor = necesidad
+            logger.info("Producto | necesidad=%r complementó la búsqueda → %d resultado(s)",
+                        recortar(necesidad, 80), len(resultados_db))
 
     # Si el cliente preguntó por un producto ya ofrecido (o por un dato de un
     # producto concreto), el vendedor recibe solo ese producto: no debe mezclar
@@ -893,16 +961,27 @@ async def ejecutar_busqueda_producto(mensaje_usuario: str, contexto: str = "",
             logger.info("Producto | dato fijado al objetivo=%r", recortar(objetivo_dato, 80))
 
     # Sin término (ni búsqueda por necesidad con resultados): repregunta natural
-    # generada por el LLM. Si la cuota diaria está agotada no se llama al LLM.
+    # generada por el LLM. Si ya se repreguntó una vez en el turno anterior, no
+    # se vuelve a preguntar: se ofrece la mejor coincidencia (si la hay) o se
+    # dice claramente que no hay una opción en el catálogo.
     if not termino:
+        if ultimo.get("repregunto"):
+            necesidad_msg = necesidad or ultimo.get("necesidad") or "eso"
+            respuesta = (f"No encontré una opción en el catálogo para "
+                         f"{necesidad_msg}. ¿Quieres que busque otra cosa?")
+            logger.info("Producto | sin término y ya repreguntó → respuesta de cierre")
+            return respuesta, "producto", "", necesidad, ofrecidos_previos, _salida(
+                None, recientes_previos, presentacion, repregunto=True)
         if datos.get("limite_diario"):
             logger.error("Producto | sin término y cuota diaria agotada → respuesta sin LLM")
-            return MENSAJE_SIN_CUOTA, "producto", "", "", ofrecidos_previos, _salida(None, recientes_previos)
+            return MENSAJE_SIN_CUOTA, "producto", "", "", ofrecidos_previos, _salida(
+                None, recientes_previos, presentacion)
         logger.warning("Producto | sin término (intencion=%s) → repregunta con LLM", intencion)
         respuesta_repregunta = generar_repregunta(mensaje_usuario, contexto, necesidad)
         logger.info("Producto resuelto | %.0f ms | siguiente=producto | respuesta=%r",
                     (time.perf_counter() - inicio) * 1000, recortar(respuesta_repregunta, 200))
-        return respuesta_repregunta, "producto", "", "", ofrecidos_previos, _salida(None, recientes_previos)
+        return respuesta_repregunta, "producto", "", "", ofrecidos_previos, _salida(
+            None, recientes_previos, presentacion, repregunto=True)
 
     # Paso 2b: Respaldo web (Tavily) si la DB no alcanza: el cliente pide un
     # dato puntual (requiere_web) o Turso no devolvió nada para el término.
@@ -918,12 +997,14 @@ async def ejecutar_busqueda_producto(mensaje_usuario: str, contexto: str = "",
     # determinista con los datos reales: el turno no se pierde y se guarda el
     # estado para el siguiente mensaje.
     contexto_vendedor = "" if (referencia or es_dato) else contexto
+    medicos_extra = requiere_campos_medicos(mensaje_usuario)
     try:
         respuesta_final = generar_respuesta_vendedor(mensaje_usuario, termino_vendedor, necesidad,
                                                      resultados_db, contexto_vendedor, resultados_web,
                                                      requiere_web=requiere_web,
                                                      presentacion=presentacion,
-                                                     presentacion_no_disponible=presentacion_no_disponible)
+                                                     presentacion_no_disponible=presentacion_no_disponible,
+                                                     medicos_extra=medicos_extra)
     except Exception as e:
         if es_limite_diario(e):
             logger.error("Producto | cuota diaria agotada en el vendedor → respuesta determinista sin LLM")
@@ -945,7 +1026,7 @@ async def ejecutar_busqueda_producto(mensaje_usuario: str, contexto: str = "",
                 recortar((producto_actual or {}).get("nombre", ""), 80),
                 siguiente_fase, recortar(respuesta_final, 200))
 
-    return respuesta_final, siguiente_fase, termino, necesidad, ofrecidos, _salida(producto_actual, recientes)
+    return respuesta_final, siguiente_fase, termino, necesidad, ofrecidos, _salida(producto_actual, recientes, presentacion)
 
 def generar_repregunta(mensaje_usuario: str, contexto: str = "", necesidad: str = "") -> str:
     """

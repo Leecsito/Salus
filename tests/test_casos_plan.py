@@ -2,7 +2,7 @@
 import asyncio
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from producto import producto, vendedor
 
@@ -47,6 +47,7 @@ class CasosPlanTest(unittest.TestCase):
 
         with patch.object(producto, "extraer_termino", return_value=datos), \
              patch.object(producto, "buscar_producto", fake_buscar), \
+             patch.object(producto, "buscar_por_necesidad", new=AsyncMock(return_value=[])), \
              patch.object(vendedor, "llamar_groq", fake_groq):
             respuesta, fase, termino, necesidad, ofrecidos, vigente = asyncio.run(
                 producto.ejecutar_busqueda_producto("tienen algun producto para el estres", "", {}))

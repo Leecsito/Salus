@@ -51,6 +51,49 @@ def normalizar(texto: str) -> str:
     return re.sub(r"\s+", " ", plano).strip()
 
 
+# Grupos generales de sinónimos de necesidad. La búsqueda por necesidad
+# expande el término del cliente con todas las variantes del grupo; no está
+# atado a productos ni a ids del catálogo.
+SINONIMOS_NECESIDAD = (
+    ("rinon", ("rinon", "rinones", "renal", "renales", "calculo", "calculos",
+               "vias urinarias", "acido urico", "urato", "gota")),
+    ("vista", ("vista", "vistas", "ojo", "ojos", "vision", "visual", "ocular",
+               "oculares", "vista cansada")),
+    ("azucar", ("azucar", "glucosa", "glucemia", "diabetes", "diabetico",
+                "insulina", "metformina")),
+    ("estrenimiento", ("estrenimiento", "intestino", "intestinal",
+                       "ir al bano", "evacuacion", "transito lento", "heces")),
+    ("tos", ("tos", "tos seca", "tos productiva", "garganta", "bronquios",
+             "expectorante")),
+    ("defensas", ("defensas", "inmunidad", "inmune", "gripe", "resfriado",
+                  "resfrio", "catarro", "antigripal")),
+    ("higado", ("higado", "hepatico", "hepatica", "higado graso",
+                "desintoxicacion", "detox")),
+    ("articulaciones", ("articulacion", "articulaciones", "articular",
+                        "rodilla", "rodillas", "hueso", "huesos",
+                        "osteoarticular", "cartilago")),
+    ("ansiedad", ("ansiedad", "ansioso", "ansiosa", "nervios",
+                  "nerviosismo", "estres", "calma", "relajacion")),
+    ("retencion_liquidos", ("retencion de liquidos", "retencion liquidos",
+                            "edema", "hinchazon", "diuretico", "diuresis")),
+)
+
+
+def expandir_necesidad(necesidad: str) -> list[str]:
+    """
+    Devuelve el grupo de sinónimos que corresponde a la necesidad (incluida
+    la propia necesidad normalizada). Si no hay grupo, devuelve solo el texto.
+    """
+    plano = normalizar(necesidad)
+    if not plano:
+        return []
+    for _, variantes in SINONIMOS_NECESIDAD:
+        if any(variante in plano or plano in variante
+               for variante in variantes):
+            return list(variantes)
+    return [plano]
+
+
 def detectar_necesidad(mensaje: str) -> str:
     """Devuelve la primera necesidad concreta encontrada o ""."""
     plano = normalizar(mensaje)

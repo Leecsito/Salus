@@ -39,6 +39,7 @@ from eval.comun import (  # noqa: E402
     CAMPOS_CONSULTAS, CAMPOS_RECURSOS, CAMPOS_TURNOS, DIR_GRAFICOS,
     DIR_RESULTADOS, cargar_consultas, escribir_csv, leer_csv,
 )
+from eval.revision_manual import revision_manual_para  # noqa: E402
 
 RUTA_CONSULTAS_JSON = RAIZ / "eval" / "consultas_100.json"
 RUTA_TURNOS = DIR_RESULTADOS / "turnos.csv"
@@ -324,6 +325,10 @@ def _validacion(consultas: list[dict], todas: list[dict]) -> dict:
     completadas = {c["id"] for c in consultas}
     pendientes = [c["id"] for c in todas if c["id"] not in completadas]
     aprobadas = sum(1 for c in consultas if c.get("resultado") == "aprobado")
+    aprobadas_manual = sum(
+        1 for c in consultas
+        if c.get("resultado") == "aprobado"
+        or str(c.get("revision_manual", "")).lower().startswith("aprobado"))
     por_nivel, por_categoria = {}, {}
     for campo, destino in (("nivel", por_nivel), ("categoria", por_categoria)):
         grupos = defaultdict(list)
@@ -338,7 +343,8 @@ def _validacion(consultas: list[dict], todas: list[dict]) -> dict:
     casos_revisar = [
         {"id": c["id"], "nivel": c.get("nivel", ""),
          "categoria": c.get("categoria", ""), "fase_final": c.get("fase_final", ""),
-         "nota": c.get("nota", ""), "criterio": c.get("criterio", "")}
+         "nota": c.get("nota", ""), "criterio": c.get("criterio", ""),
+         "revision_manual": c.get("revision_manual", "")}
         for c in consultas if c.get("resultado") != "aprobado"
     ]
     return {
@@ -349,6 +355,9 @@ def _validacion(consultas: list[dict], todas: list[dict]) -> dict:
         "aprobado": aprobadas,
         "revisar": len(consultas) - aprobadas,
         "porcentaje_aprobado": _pct(aprobadas, len(consultas)),
+        "aprobado_manual": aprobadas_manual,
+        "revisar_manual": len(consultas) - aprobadas_manual,
+        "porcentaje_manual": _pct(aprobadas_manual, len(consultas)),
         "por_nivel": por_nivel,
         "por_categoria": por_categoria,
         "casos_revisar": casos_revisar,
@@ -471,6 +480,12 @@ def generar_excel(resumen: dict) -> None:
 
     filas = []
     validacion = resumen["validacion"]
+    filas.append(["Global", "Automática", validacion["completadas"],
+                  validacion["aprobado"], validacion["revisar"],
+                  validacion["porcentaje_aprobado"]])
+    filas.append(["Global", "Con revisión manual", validacion["completadas"],
+                  validacion["aprobado_manual"], validacion["revisar_manual"],
+                  validacion["porcentaje_manual"]])
     for nivel, datos in validacion["por_nivel"].items():
         filas.append(["Nivel", nivel, datos["total"], datos["aprobado"],
                       datos["revisar"], datos["porcentaje"]])
@@ -481,15 +496,17 @@ def generar_excel(resumen: dict) -> None:
           ["Agrupación", "Clave", "Total", "Aprobado", "Revisar", "% aprobado"],
           filas)
     hoja = wb.create_sheet("Casos a revisar")
-    hoja.append(["ID", "Nivel", "Categoría", "Fase final", "Nota", "Criterio"])
+    hoja.append(["ID", "Nivel", "Categoría", "Fase final", "Nota", "Criterio",
+                 "Revisión manual"])
     for celda in hoja[1]:
         celda.font = _ENCABEZADO
         celda.fill = _FONDO
     for caso in validacion["casos_revisar"]:
         hoja.append([caso["id"], caso["nivel"], caso["categoria"],
-                     caso["fase_final"], caso["nota"], caso["criterio"]])
+                     caso["fase_final"], caso["nota"], caso["criterio"],
+                     caso.get("revision_manual", "")])
     hoja.freeze_panes = "A2"
-    for columna, ancho in zip("ABCDEF", (10, 8, 18, 12, 60, 60)):
+    for columna, ancho in zip("ABCDEFG", (10, 8, 18, 12, 60, 60, 60)):
         hoja.column_dimensions[columna].width = ancho
     wb.save(RUTA_XLSX)
 
@@ -884,6 +901,12 @@ def generar_informe(resumen: dict) -> None:
         f"({_n(validacion['porcentaje_aprobado'])} %) y "
         f"**{validacion['revisar']} a revisar**. "
         f"Pendientes: {validacion['pendientes']}.\n")
+    lineas.append(
+        f"Con la **revisión manual** de los falsos negativos, la tasa sube a "
+        f"**{validacion['aprobado_manual']}/{validacion['completadas']} "
+        f"({_n(validacion['porcentaje_manual'])} %)**. "
+        "Los veredictos y su justificación están en la columna "
+        "`revision_manual` de `consultas.csv` (M003, M020, M021 y A026).\n")
     filas = []
     for nivel, datos in validacion["por_nivel"].items():
         filas.append(["Nivel", nivel, datos["total"], datos["aprobado"],
@@ -974,11 +997,12 @@ def generar_informe(resumen: dict) -> None:
         "de Groq, Tavily y Turso y mantiene tiempos deterministas en las fases "
         "que no usan LLM. En términos de despliegue, el veredicto es **sí con "
         "condiciones**: (1) definir `TURSO_AUTH_TOKEN` y `LOGS_TOKEN` en Render; "
-        "(2) resolver la secuencia de venta (la transición consume un turno y "
-        "puede perder la cantidad enviada); (3) mejorar la selección de "
-        "producto y los alias español/inglés del catálogo; y (4) valorar un plan "
-        "de Groq/Render que sostenga el tráfico real. Los casos marcados como "
-        "`revisar` están documentados con su causa y su criterio.\n")
+        "(2) verificar en la corrida definitiva el handoff de venta corregido "
+        "en A1 (esta corrida preliminar aún refleja el flujo anterior); "
+        "(3) mejorar la selección de producto y los alias español/inglés del "
+        "catálogo; y (4) valorar un plan de Groq/Render que sostenga el tráfico "
+        "real. Los casos marcados como `revisar` están documentados con su "
+        "causa y su criterio.\n")
 
     RUTA_INFORME.write_text("\n".join(lineas), encoding="utf-8")
 

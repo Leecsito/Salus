@@ -4,7 +4,7 @@
 
 | # | Punto | Estado | Evidencia / observación |
 |---|-------|--------|--------------------------|
-| 1 | Tests en verde | ✅ | `python -m unittest discover -s tests -p "test_*.py"`: 175 tests OK (155 de línea base + 20 nuevos de salud, token de logs, simulación, validación del arnés, handoff clínico y degradación de producto). |
+| 1 | Tests en verde | ✅ | `python -m unittest discover -s tests -p "test_*.py"`: 195 tests OK (155 de línea base + 40 nuevos de salud, token de logs, simulación, validación del arnés, búsqueda por necesidad, seguridad del vendedor, venta y degradación de producto). |
 | 2 | Variables obligatorias | ✅ | `core/config.validar_config()` se ejecuta al importar `app.py` y aborta con detalle si falta `GROQ_API_KEYS`, `TURSO_URL`, `TURSO_TOKEN` o `SECRET_KEY`. |
 | 3 | `SECRET_KEY` presente | ✅ | Obligatoria, sin valor por defecto; `app.secret_key = SECRET_KEY`. En `.env` local está definida; en Render debe existir (no se sube al repo). |
 | 4 | Cookies seguras | ✅ | `SESSION_COOKIE_HTTPONLY=True`, `SESSION_COOKIE_SAMESITE="Lax"` y `SESSION_COOKIE_SECURE` activado cuando existe `RENDER`. |
@@ -20,6 +20,10 @@
 | 14 | Dependencias de producción | ✅ | `requirements.txt` incluye Flask, Flask-Limiter, gunicorn, groq, httpx, libsql-client, python-dotenv y ddgs (usado por `enrich_products.py`). Las de evaluación van aparte en `eval/requirements-eval.txt`. |
 | 15 | Simulación de pedidos | ✅ | `EVAL_SIMULAR_PEDIDO=1` devuelve `NGSIM<AAAAMMDD><NNNNN>` + PIN sin escribir en Turso; apagado por defecto. Tests en `tests/test_eval_simulacion.py` (3). |
 | 16 | Handoff del plan de tratamiento | ✅ | Al completar el intake, `flujo.py` presenta el plan en el mismo turno (antes hacía falta un mensaje extra). Test en `tests/test_historial.py`. |
+| 17 | Handoff y agregado en venta | ✅ | Al entrar a `venta` el carrito se arma en el mismo turno; «agrega/añade/suma también X» y «quiero también X» se reconocen. Tests en `tests/test_venta.py`. |
+| 18 | Seguridad del vendedor | ✅ | Edad, dosis excesiva y medicamentos activan `medicos_extra`, reglas de prompt y `_completar_seguridad`; `atencion` deriva edad + producto. Tests en `tests/test_seguridad_producto.py`. |
+| 19 | Búsqueda por necesidad general | ✅ | Sinónimos en `core/necesidades.py`, búsqueda en `descripcion`/`para_que_sirve`, repregunta única y presentación «aceite» por descripción. Tests en `tests/test_busqueda_necesidad.py`. |
+| 20 | Revisión manual y dos tasas | ✅ | `consultas.csv` incluye `revision_manual`; el informe reporta tasa automática y manual. Veredictos en `eval/revision_manual.py`. |
 
 ## Limitaciones conocidas del entorno
 

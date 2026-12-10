@@ -86,6 +86,13 @@ class TodosLosTerminosTest(unittest.TestCase):
                 "enlace": None, "disponible": True,
             }]
 
+        async def fake_necesidad(necesidad, excluir=None, presentacion=""):
+            return [{
+                "nombre": f"Necesidad {indice}", "marca": "Marca",
+                "descripcion": "estres", "para_que_sirve": "estres",
+                "precio": "$1.00", "enlace": None, "disponible": True,
+            } for indice in (1, 2)]
+
         datos = {
             "termino": "", "necesidad": "estrés", "intencion": "producto",
             "requiere_web": False,
@@ -102,13 +109,14 @@ class TodosLosTerminosTest(unittest.TestCase):
 
         with patch.object(producto, "extraer_termino", return_value=datos), \
              patch.object(producto, "buscar_producto", fake_buscar), \
+             patch.object(producto, "buscar_por_necesidad", fake_necesidad), \
              patch.object(producto, "generar_respuesta_vendedor", fake_vendedor):
             respuesta, fase, termino, necesidad, ofrecidos, vigente = asyncio.run(
                 producto.ejecutar_busqueda_producto("algo para el estres", "", {}))
 
         self.assertEqual(llamadas, ["mucolipto", "valeriana", "pasiflora", "melatonina"])
         self.assertEqual(capturado["termino"], "estrés")
-        self.assertEqual(len(capturado["nombres"]), 4)
+        self.assertEqual(len(capturado["nombres"]), 6)
         self.assertEqual((respuesta, fase), ("respuesta mock", "producto"))
 
 

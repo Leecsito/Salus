@@ -6,6 +6,8 @@
 
 # Resumen final (2026-12-10, 02:10)
 
+> **Actualización (2026-12-11):** se implementaron las correcciones generales aprobadas (búsqueda por necesidad, venta, seguridad y revisión manual). La revalidación de referencia da **83/100 automática** y **87/100 con revisión manual**; la corrida definitiva (Parte B) queda pendiente. Detalle en «Parte A — Correcciones aprobadas».
+
 ## ¿SALUS está listo para el despliegue?
 
 **Sí, con condiciones.**
@@ -92,7 +94,38 @@ Se completaron **100/100** consultas y **0** eventos de espera por cuota (`event
 
 ### Estado
 - **Pausa obligatoria para aprobación.** No se aplicaron las correcciones de `bug_salus` que tocan prompts, reglas de negocio o ranking: están propuestas en `REVISION_CASOS.md` y en el resumen de A4.
-- `INFORME_RESULTADOS.md` y `resumen.json` siguen siendo los de la corrida preliminar (82/100); se regenerarán en la Parte B con la corrida definitiva.
+- `INFORME_RESULTADOS.md` y `resumen.json` se regeneraron con la revalidación de referencia: **83/100 automática** y **87/100 con revisión manual** (M003, M020, M021 y A026). La Parte B los reemplazará con la corrida definitiva.
+
+---
+
+## Parte A — Correcciones aprobadas (condiciones)
+
+### Búsqueda por necesidad (general)
+- `core/necesidades.py` incorpora `SINONIMOS_NECESIDAD` y `expandir_necesidad` (riñón/renal/cálculos/ácido úrico; vista/ojos/visión; azúcar/glucosa/diabetes; estreñimiento/intestino; defensas/gripe/resfriado; hígado/hepático; articulaciones/huesos; ansiedad/estrés; retención de líquidos/edema; tos/garganta).
+- `producto/database.py` busca también en `para_que_sirve` (además de nombre, descripción y marca) y `buscar_por_necesidad` expande sinónimos, exige palabra completa en variantes cortas y filtra subcadenas genéricas.
+- `producto.py` complementa siempre la búsqueda por necesidad cuando hay necesidad; si ya repreguntó (`repregunto` en el estado) no vuelve a preguntar: ofrece la mejor coincidencia o dice que no hay opción.
+- La presentación «aceite» también se confirma por la descripción (Cod Liver Oil se encuentra por «aceite de hígado de bacalao»); si la presentación pedida no existe, se conserva el producto y se avisa (no se pierde el turno).
+- Comparación antes/después: `eval/COMPARACION_BUSQUEDA.md` (ansiedad, ojos cansados, retención de líquidos, ácido úrico y tos). Tests: `tests/test_busqueda_necesidad.py`.
+
+### Venta: agregar producto
+- `venta._quiere_agregar` reconoce «agrega/añade/suma también X» y «quiero también X»; el producto se suma al carrito con `modo="agregar"`.
+- Tests en `tests/test_venta.py` (`HandoffVentaTest`), además de los dos del handoff de venta.
+
+### Seguridad del vendedor
+- `producto/vendedor.py`: `requiere_campos_medicos` detecta edad, dosis excesiva o medicamento; `medicos_extra=True` envía `CAMPOS_MEDICOS` aunque `requiere_web` sea falso.
+- El prompt añade reglas de seguridad por edad/dosis/medicamentos y `_completar_seguridad` refuerza en código la edad recomendada, la dosis literal y las contraindicaciones/advertencias relacionadas.
+- `atencion` deriva a producto cuando hay edad + pedido explícito de producto (evita que el clasificador lo deje en «pendiente»).
+- Tests: `tests/test_seguridad_producto.py` (9).
+
+### Revisión manual y dos tasas
+- `eval/revision_manual.py` define el veredicto y la justificación de M003, M020, M021 y A026; `consultas.csv` incluye la columna `revision_manual`.
+- `eval/analisis.py` reporta tasa automática y tasa con revisión manual (también en `resumen.json` y `tablas.xlsx`).
+
+### Estado
+- **Suite: 195 tests OK.**
+- `--revalidar` de referencia: **83/100 automática**, **87/100 con revisión manual**.
+- No se modificaron `consultas_100.json` (salvo el cambio A008 ya aprobado y commiteado) ni `productos_ok`.
+- **Pendiente la Parte B:** corrida definitiva con código congelado.
 
 ---
 

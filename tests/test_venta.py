@@ -568,6 +568,45 @@ class EntradasTest(unittest.TestCase):
 
 
 class HandoffVentaTest(unittest.TestCase):
+    def test_reconoce_frases_de_agregar(self):
+        for frase in ("agrega también vitamina E",
+                      "añade también zinc",
+                      "suma también omega",
+                      "quiero también magnesio"):
+            self.assertTrue(comp_venta._quiere_agregar(frase), frase)
+
+    def test_agrega_tambien_suma_el_producto_al_carrito(self):
+        app = _app()
+        aloe = _producto(pid=228, nombre="Aloe Flax Elixir", precio1=9.5)
+        vitamina = _producto(pid=775, nombre="Vitamina E 400 UI", precio1=12.0)
+        llamadas = []
+
+        def fake_producto(mensaje, historial):
+            llamadas.append(mensaje)
+            preparar_venta([{"producto_id": 775, "cantidad": 1}], modo="agregar")
+            return "Encontré Vitamina E", "venta", []
+
+        with app.test_request_context("/"):
+            preparar_venta([{"producto_id": 228, "cantidad": 1}], modo="nuevo")
+            with patch.object(comp_venta, "cargar_productos",
+                              _fake_cargar([aloe])), \
+                 patch.object(comp_venta, "responder_producto", fake_producto):
+                comp_venta.responder("", [])
+                respuesta, fase, _ = comp_venta.responder(
+                    "agrega también vitamina E 400", [])
+                seed = session.get("venta_seed")
+
+            with patch.object(comp_venta, "cargar_productos",
+                              _fake_cargar([aloe, vitamina])):
+                respuesta2, fase2, _ = comp_venta.responder("continuar", [])
+
+        self.assertEqual(fase, "venta")
+        self.assertEqual(llamadas, ["agrega también vitamina E 400"])
+        self.assertEqual(seed["modo"], "agregar")
+        self.assertEqual(fase2, "venta")
+        self.assertIn("Vitamina E", respuesta2)
+        self.assertIn("Aloe Flax", respuesta2)
+
     def test_producto_a_venta_conserva_pon_2(self):
         app = _app()
         producto = _producto(pid=721, nombre="Pankreolive 170mg",

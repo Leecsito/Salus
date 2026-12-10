@@ -76,6 +76,9 @@ _RE_AGREGAR = re.compile(
     r"\b(?:agrega|agregar|añade|anade|suma|sumar|sube|subir|aumenta|aumentar)\b")
 _RE_BAJAR = re.compile(r"\b(?:baja|bajar|resta|restar|menos)\b")
 _RE_PONER = re.compile(r"\b(?:pon|poner|deja|dejar|cambia|cambiar)\b")
+_RE_AGREGAR_TAMBIEN = re.compile(
+    r"\b(?:agrega|agregar|anade|anadir|suma|sumar)\b.*\btambien\b"
+    r"|\bquiero\s+tambien\b")
 _RE_CANTIDAD = re.compile(
     r"\b(?:pon|poner|deja|dejar|cambia|cambiar|agrega|agregar|añade|anade|"
     r"suma|sumar|sube|subir|aumenta|aumentar|baja|bajar|resta|restar|menos|"
@@ -378,6 +381,8 @@ def _es_cancelar(mensaje: str) -> bool:
 
 def _quiere_agregar(mensaje: str) -> bool:
     plano = _normalizar(mensaje)
+    if _RE_AGREGAR_TAMBIEN.search(plano):
+        return True
     return any(frase in plano for frase in (
         "agregar otro producto", "agregar otro", "agregar algo", "agregar mas",
         "agregar más", "agregar producto", "agregar un producto",

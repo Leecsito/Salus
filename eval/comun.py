@@ -31,6 +31,8 @@ import httpx
 import libsql_client
 from dotenv import load_dotenv
 
+from eval.revision_manual import revision_manual_para
+
 RAIZ = Path(__file__).resolve().parent.parent
 DIR_EVAL = RAIZ / "eval"
 DIR_RESULTADOS = DIR_EVAL / "resultados"
@@ -58,6 +60,7 @@ CAMPOS_TURNOS = [
 CAMPOS_CONSULTAS = [
     "id", "nivel", "categoria", "fase_final", "fase_ok", "producto_ok",
     "sin_enlaces_externos", "sin_prohibidos", "resultado", "nota", "criterio",
+    "revision_manual",
 ]
 CAMPOS_RECURSOS = [
     "timestamp", "consulta_id", "cpu_percent", "rss_mb", "memory_percent",
@@ -704,6 +707,7 @@ def validar_consulta(consulta: dict, registros: list[dict],
         "resultado": "revisar" if fallos else "aprobado",
         "nota": "; ".join(fallos + notas),
         "criterio": esperado.get("criterio", ""),
+        "revision_manual": revision_manual_para(consulta["id"]),
     }
 
 

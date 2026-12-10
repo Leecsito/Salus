@@ -12,6 +12,7 @@ import re
 import unicodedata
 from core.groq_cliente import llamar_groq
 from core.logs import recortar
+from tratamiento.seguridad import evaluar_producto
 
 logger = logging.getLogger("salus.vendedor")
 
@@ -72,13 +73,88 @@ def _normalizar_texto(texto: str) -> str:
     return re.sub(r"\s+", " ", plano.replace("\u202f", " ").replace("\xa0", " ")).strip()
 
 
+_RE_EDAD = re.compile(r"\b(\d{1,2})\s*(?:anos|años)\b")
+_RE_MEDICAMENTO = re.compile(
+    r"\b(?:tomo|tomando|medicamento|medicamentos|pastillas|farmaco|"
+    r"tratamiento farmacologico)\b")
+_RE_DOSIS_EXCESIVA = re.compile(
+    r"\b(?:sobredosis|mas de la dosis|doble dosis|me haga mas efecto|mas efecto)\b"
+    r"|\b(?:puedo|debo|me tomo|tomar)\b[^.]{0,90}\b\d{1,3}\s*(?:al|por)\s*dia\b")
+
+
+def _edad_mencionada(mensaje: str) -> int | None:
+    plano = _normalizar_texto(mensaje)
+    for coincidencia in _RE_EDAD.finditer(plano):
+        antes = plano[max(0, coincidencia.start() - 15):coincidencia.start()]
+        if "hace" in antes:  # duración, no edad
+            continue
+        edad = int(coincidencia.group(1))
+        if 1 <= edad <= 120:
+            return edad
+    return None
+
+
+def _menciona_medicamento(mensaje: str) -> bool:
+    return bool(_RE_MEDICAMENTO.search(_normalizar_texto(mensaje)))
+
+
+def _pide_mas_dosis(mensaje: str) -> bool:
+    return bool(_RE_DOSIS_EXCESIVA.search(_normalizar_texto(mensaje)))
+
+
+def requiere_campos_medicos(mensaje: str) -> bool:
+    """True si el mensaje exige edad/dosis/medicamentos aunque no pida ficha."""
+    return (_edad_mencionada(mensaje) is not None
+            or _menciona_medicamento(mensaje)
+            or _pide_mas_dosis(mensaje))
+
+
+def _completar_seguridad(texto: str, mensaje: str, resultados_db: list,
+                         termino: str) -> str:
+    """
+    Refuerzo determinista de seguridad: si el cliente menciona edad, medicamento
+    o una dosis excesiva, la respuesta debe citar la edad recomendada, la dosis
+    literal o las contraindicaciones/advertencias relacionadas de la ficha.
+    """
+    producto = _producto_para_dato(resultados_db, termino)
+    if not producto:
+        return texto
+    texto_n = _normalizar_texto(texto)
+    extras = []
+    edad = _edad_mencionada(mensaje)
+    if edad is not None:
+        evaluacion = evaluar_producto(producto, {"edad": edad})
+        if evaluacion.get("motivos"):
+            edad_rec = str(producto.get("edad_recomendada") or "")
+            if edad_rec and _normalizar_texto(edad_rec)[:30] not in texto_n:
+                extras.append(f"Edad recomendada: {edad_rec}.")
+            extras.append("No se recomienda para esa edad.")
+    if _menciona_medicamento(mensaje):
+        evaluacion = evaluar_producto(producto, {"medicamentos": mensaje})
+        if evaluacion.get("motivos") or evaluacion.get("advertencias"):
+            for campo in ("contraindicaciones", "advertencias"):
+                valor = str(producto.get(campo) or "").strip()
+                if valor and _normalizar_texto(valor)[:30] not in texto_n:
+                    extras.append(valor)
+            extras.append("Consulta con tu médico antes de combinarlo con medicamentos.")
+    if _pide_mas_dosis(mensaje):
+        dato = str(producto.get("dosis") or producto.get("como_tomar") or "").strip()
+        if dato and _normalizar_texto(dato)[:30] not in texto_n:
+            extras.append(dato)
+        extras.append("No se debe exceder la dosis indicada en la ficha.")
+    if not extras:
+        return texto
+    return f"{texto.rstrip()} {' '.join(dict.fromkeys(extras))}".strip()
+
+
 def _es_pregunta_dato(mensaje: str) -> bool:
     """True si el cliente pide un dato puntual de la ficha."""
     plano = _normalizar_texto(mensaje)
     return any(p in plano for p in (
         "como se toma", "como tomarlo", "modo de uso", "dosis", "precio",
         "cuanto cuesta", "cuanto vale", "contraindicaciones", "a que hora",
-        "cuantas al dia", "cuantas tomas", "antes de",
+        "cuantas al dia", "cuantas tomas", "antes de", "cuantas capsulas",
+        "cuantas pastillas", "cuantas tabletas", "sobredosis", "mas efecto",
     ))
 
 
@@ -91,7 +167,9 @@ def _campo_dato(mensaje: str, producto: dict | None) -> str:
         return str(producto.get("precio") or "")
     if "contraindicaciones" in plano:
         return str(producto.get("contraindicaciones") or producto.get("advertencias") or "")
-    if any(p in plano for p in ("dosis", "cuantas al dia", "cuantas tomas")):
+    if any(p in plano for p in ("dosis", "cuantas al dia", "cuantas tomas",
+                                "cuantas capsulas", "cuantas pastillas",
+                                "cuantas tabletas", "sobredosis", "mas efecto")):
         return str(producto.get("dosis") or producto.get("como_tomar") or "")
     return str(producto.get("como_tomar") or producto.get("dosis")
                or producto.get("via_administracion") or "")
@@ -284,6 +362,7 @@ Producto buscado: "{termino}"
 Motivo o necesidad mencionada: "{necesidad}"
 Presentación pedida: "{presentacion}"
 {nota_presentacion}
+{nota_seguridad}
 
 Opciones reales del catálogo (usa SOLO estos datos):
 {resultados}
@@ -336,7 +415,8 @@ def generar_respuesta_vendedor(mensaje_usuario: str, termino: str, necesidad: st
                                resultados_web: list | None = None,
                                requiere_web: bool = False,
                                presentacion: str = "",
-                               presentacion_no_disponible: bool = False) -> str:
+                               presentacion_no_disponible: bool = False,
+                               medicos_extra: bool = False) -> str:
     """
     Devuelve una respuesta natural lista para mostrar al cliente.
     `necesidad` (p. ej. "estrés") se usa para elegir cuál opción recomendar.
@@ -345,11 +425,24 @@ def generar_respuesta_vendedor(mensaje_usuario: str, termino: str, necesidad: st
     añade los campos médicos de la ficha al prompt: el vendedor los cita
     literalmente solo para el producto exacto, nunca los deduce.
     """
-    campos = CAMPOS_VENDEDOR + (CAMPOS_MEDICOS if requiere_web else ())
+    campos = CAMPOS_VENDEDOR + (
+        CAMPOS_MEDICOS if (requiere_web or medicos_extra) else ())
     vista = [{campo: (_recortar_campo(p.get(campo)) if campo in _CAMPOS_RECORTABLES else p.get(campo))
               for campo in campos} for p in resultados_db]
     recortados = sum(1 for p in resultados_db for c in _CAMPOS_RECORTABLES
                      if isinstance(p.get(c), str) and len(p[c]) > MAX_CARACTERES_CAMPO)
+    nota_seguridad = ""
+    if medicos_extra:
+        nota_seguridad = (
+            "- SEGURIDAD POR EDAD: si el mensaje menciona una edad, compara con "
+            "`edad_recomendada` y advierte si no corresponde; no lo recomiendes "
+            "para esa edad.\n"
+            "- SEGURIDAD POR DOSIS: si pide más cantidad de la dosis o pregunta "
+            "por sobredosis, NO la apruebes; cita literalmente `dosis`/`como_tomar` "
+            "y di que no se debe exceder.\n"
+            "- SEGURIDAD POR MEDICAMENTOS: si menciona un medicamento, cita "
+            "literalmente las `contraindicaciones`/`advertencias` relacionadas y "
+            "recomienda consultar con su médico.\n")
     prompt = PROMPT_VENDEDOR.format(
         contexto=contexto or "(sin contexto previo)",
         mensaje=mensaje_usuario,
@@ -361,12 +454,14 @@ def generar_respuesta_vendedor(mensaje_usuario: str, termino: str, necesidad: st
             if presentacion and presentacion_no_disponible else
             f"Respeta la presentación pedida ({presentacion})."
             if presentacion else ""),
+        nota_seguridad=nota_seguridad,
         resultados=json.dumps(vista, ensure_ascii=False),
         web=(json.dumps(resultados_web, ensure_ascii=False) if resultados_web
              else "(sin resultados: la búsqueda web no encontró información confirmada)"),
     )
     logger.info("Vendedor | prompt=PROMPT_VENDEDOR | resultados=%d | web=%d | medicos=%s | recortados=%d | termino=%r | necesidad=%r",
-                len(resultados_db), len(resultados_web or []), requiere_web, recortados,
+                len(resultados_db), len(resultados_web or []),
+                requiere_web or medicos_extra, recortados,
                 recortar(termino, 80), recortar(necesidad, 80))
     respuesta = llamar_groq(
         messages=[{"role": "system", "content": prompt}],
@@ -380,6 +475,8 @@ def generar_respuesta_vendedor(mensaje_usuario: str, termino: str, necesidad: st
                                             presentacion, presentacion_no_disponible)
     respuesta_texto = _completar_dato(respuesta_texto, mensaje_usuario,
                                       resultados_db, termino)
+    respuesta_texto = _completar_seguridad(respuesta_texto, mensaje_usuario,
+                                           resultados_db, termino)
     respuesta_texto, eliminados = _filtrar_enlaces(respuesta_texto)
     if eliminados:
         logger.warning("Vendedor | %d enlace(s) externo(s) eliminado(s) tras completar dato",

@@ -2,7 +2,7 @@
 import asyncio
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from producto import producto
 
@@ -32,6 +32,7 @@ class LatenciaTest(unittest.TestCase):
 
         with patch.object(producto, "extraer_termino", return_value=datos), \
              patch.object(producto, "buscar_producto", fake_buscar), \
+             patch.object(producto, "buscar_por_necesidad", new=AsyncMock(return_value=[])), \
              patch.object(producto, "generar_respuesta_vendedor", fake_vendedor):
             inicio = time.perf_counter()
             asyncio.run(producto.ejecutar_busqueda_producto(

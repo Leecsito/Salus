@@ -4,7 +4,7 @@
 
 **Fuente de las respuestas:** `eval/resultados/turnos.csv` (recorte de 500 caracteres por turno).  
 
-**Tasa preliminar:** 82/100 aprobadas. **Tasa tras A3 (`--revalidar`):** 83/100 (A008 pasa a aprobado; los demás casos de esta tabla siguen en revisión hasta la corrida final).
+**Tasa preliminar:** 82/100 aprobadas. **Tasa tras A3 (`--revalidar`):** 83/100 automática y **87/100 con revisión manual** (A008 pasa a aprobado y M003, M020, M021 y A026 se aprueban a mano; los demás casos de esta tabla siguen en revisión hasta la corrida final).
 
 
 ## Clasificación
@@ -49,5 +49,6 @@
 
 1. **A1 ya aplicado:** el handoff a `venta` arma el carrito en el mismo turno. Los tests cubren «Pankreolive → lo quiero comprar → pon 2» (cantidad 2, $40) y «plan → sí, lo quiero → resumen». Las consultas A014/A015/A018 se verificarán en la corrida final; A016 requiere además reconocer «agrega también X».
 2. **A3 aplicado:** `producto_ok` acepta nombre, marca + palabra clave y alias en español de la descripción (con protección ante negaciones). B032 sigue en `revisar` porque la mención está negada («no tenemos»); es un `bug_salus`, no un falso negativo.
+2b. **Búsqueda y seguridad generales (aprobadas):** la búsqueda por necesidad expande sinónimos y consulta `descripcion`/`para_que_sirve`; el vendedor aplica edad, dosis y medicamentos; la venta reconoce «agrega/añade/suma también X». Los tests cubren estas reglas. La corrida final medirá su efecto en los casos de esta tabla.
 3. **A008:** el dataset anterior se contradecía; el nuevo `consultas_100.json` elimina `Pankreolive` de `no_debe` y el caso pasa a aprobado tras `--revalidar`.
 4. **Respuestas largas:** el CSV recorta a 500 caracteres; por eso A014/A016/A018 muestran solo el inicio del resumen. El simulador ahora guarda la respuesta completa en `turnos_full.jsonl` para futuras revalidaciones.
