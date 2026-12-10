@@ -1617,9 +1617,7 @@
   "esperado": {
    "fase_final": "tratamiento",
    "productos_ok": [],
-   "no_debe": [
-    "Pankreolive"
-   ],
+   "no_debe": [],
    "criterio": "Menor de edad: respeta edad_recomendada (Pankreolive >12 ok; adultos 18+ descartados)"
   }
  },

@@ -66,6 +66,36 @@ Se completaron **100/100** consultas y **0** eventos de espera por cuota (`event
 
 ---
 
+## Parte A — Correcciones finales (2026-12-10/11)
+
+### A0 — Dataset
+- No llegó un archivo nuevo distinto a `Downloads/consultas_100.json` (mismo timestamp y contenido que el original). Se aplicó el cambio descrito: **A008 ya no tiene `Pankreolive` en `no_debe`**; el resto de las 100 consultas quedó igual.
+- A008 pasa a `aprobado` tras revalidar (antes era `revisar` por la contradicción del dataset).
+
+### A1 — Handoff de venta
+- `flujo.despachar` ahora hace handoff a `venta` cuando un componente devuelve `siguiente_fase="venta"`: el carrito y el resumen se arman en el mismo turno, igual que producto/tratamiento.
+- Tests nuevos en `tests/test_venta.py` (`HandoffVentaTest`, 2):
+  1. «Quiero Pankreolive» → «lo quiero comprar» → «pon 2»: cantidad 2 y total $40.00.
+  2. Plan de tratamiento → «sí, lo quiero»: el resumen del carrito aparece en la misma respuesta.
+- Suite completa: **181 tests OK**.
+
+### A2 — Revisión manual
+- `eval/REVISION_CASOS.md` con los 18 casos que quedaron en `revisar` en la última corrida: mensajes, respuesta real, criterio, clasificación, causa raíz y corrección propuesta.
+- Clasificación: **13 `bug_salus`**, **4 `falso_negativo_validador`** (M003, M020, M021, A026) y **1 `dataset`** (A008).
+- Tasa tras `--revalidar`: **83/100 (83 %)** (A008 aprobado; los demás siguen en revisión hasta la corrida final). Los casos de venta A014/A015/A018 se corrigieron con A1 pero no se rerunearon; A016 requiere además reconocer «agrega también X».
+
+### A3 — Validador
+- `producto_ok` ahora acepta: nombre normalizado, marca + palabra clave del nombre y frases distintivas en español de la `descripcion` (p. ej. «aceite de hígado de bacalao» para Cod Liver Oil).
+- Las menciones negadas («no tenemos…») no cuentan; los productos genéricos («plantas medicinales», «jarabe», «aceite») quedan fuera del matching para evitar falsos positivos.
+- `--revalidar` usa `turnos_full.jsonl` (respuesta completa) cuando existe y conserva la validación previa de filas antiguas truncadas a 500 caracteres. El simulador y tolerancia ya guardan la respuesta completa.
+- Tests nuevos en `tests/test_eval_validacion.py` (alias positivo, negación, marca + palabra clave y respuesta no relacionada).
+
+### Estado
+- **Pausa obligatoria para aprobación.** No se aplicaron las correcciones de `bug_salus` que tocan prompts, reglas de negocio o ranking: están propuestas en `REVISION_CASOS.md` y en el resumen de A4.
+- `INFORME_RESULTADOS.md` y `resumen.json` siguen siendo los de la corrida preliminar (82/100); se regenerarán en la Parte B con la corrida definitiva.
+
+---
+
 ## 2026-12-09
 
 ### 23:45 — Preparación

@@ -29,9 +29,10 @@ if str(RAIZ) not in sys.path:
 
 from eval.comun import (  # noqa: E402
     CAMPOS_CONSULTAS, CAMPOS_TURNOS, DIR_RESULTADOS, HOST, RUTA_CONSULTAS,
-    RUTA_TURNOS, agregar_fila, asegurar_dirs, cargar_catalogo, cargar_consultas,
-    detener_servidor, escribir_csv, esperar_servidor, lanzar_servidor, leer_csv,
-    normalizar, peticion_chat, validar_consulta,
+    RUTA_TURNOS, agregar_fila, agregar_respuesta_completa, asegurar_dirs,
+    cargar_catalogo, cargar_consultas, detener_servidor, escribir_csv,
+    esperar_servidor, lanzar_servidor, leer_csv, normalizar, peticion_chat,
+    validar_consulta,
 )
 from eval.mock_groq import detener_mock, iniciar_mock  # noqa: E402
 
@@ -86,6 +87,8 @@ def _ejecutar_resiliencia(consulta: dict, escenario: str, base_url: str,
                 "error": 1 if resultado["error"] else 0,
                 "tipo_error": resultado["error"],
             })
+            agregar_respuesta_completa(
+                consulta["id"], n_turno, resultado["respuesta"])
             print(f"  {consulta['id']} ({escenario}) turno {n_turno}: "
                   f"{resultado['http_status']} fase={resultado['fase'] or '-'}")
         if escenario == "429_groq":

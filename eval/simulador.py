@@ -38,9 +38,10 @@ if str(RAIZ) not in sys.path:
 from eval.comun import (  # noqa: E402
     CAMPOS_CONSULTAS, CAMPOS_CUOTA, CAMPOS_RECURSOS, CAMPOS_TURNOS,
     DIR_RESULTADOS, HOST, MENSAJE_SIN_CUOTA, PUERTO_DEFECTO, RUTA_CONSULTAS,
-    RUTA_CUOTA, RUTA_RECURSOS, RUTA_TURNOS, agregar_fila, asegurar_dirs,
-    cargar_catalogo, cargar_consultas, detener_servidor, escribir_csv,
-    esperar_servidor, lanzar_servidor, leer_csv, peticion_chat,
+    RUTA_CUOTA, RUTA_RECURSOS, RUTA_TURNOS, agregar_fila,
+    agregar_respuesta_completa, asegurar_dirs, cargar_catalogo,
+    cargar_consultas, cargar_respuestas_completas, detener_servidor,
+    escribir_csv, esperar_servidor, lanzar_servidor, leer_csv, peticion_chat,
     puerto_disponible, validar_consulta,
 )
 
@@ -293,6 +294,8 @@ def ejecutar_consulta(consulta: dict, base_url: str, args, estado: EstadoConsult
                 "tipo_error": tipo_error,
             }
             agregar_fila(RUTA_TURNOS, CAMPOS_TURNOS, fila)
+            agregar_respuesta_completa(
+                consulta["id"], n_turno, resultado["respuesta"])
             print(f"  {consulta['id']} turno {n_turno}/{len(consulta['turnos'])} "
                   f"-> {resultado['fase'] or '-'} | {resultado['latencia_s']}s"
                   + (f" | ERROR {tipo_error}" if tipo_error else ""))
@@ -334,6 +337,7 @@ def _revalidar(consultas: list[dict], args) -> int:
         por_id[fila["id"]].append(fila)
     catalogo = cargar_catalogo()
     existentes = {f["id"]: f for f in leer_csv(RUTA_CONSULTAS, CAMPOS_CONSULTAS)}
+    completas = cargar_respuestas_completas()
     resultados = []
     for consulta in consultas:
         # A029 se ejecutó bajo un 429 simulado y su validación es específica
@@ -342,12 +346,28 @@ def _revalidar(consultas: list[dict], args) -> int:
             resultados.append(existentes["A029"])
             continue
         registros = sorted(
-            [f for f in por_id.get(consulta["id"], [])
+            [dict(f) for f in por_id.get(consulta["id"], [])
              if f.get("n_turno") not in ("", "0")],
             key=lambda f: int(f.get("n_turno") or 0))
-        if (len(registros) == len(consulta["turnos"])
-                and all(f.get("error") == "0" for f in registros)):
-            resultados.append(validar_consulta(consulta, registros, catalogo))
+        if (len(registros) != len(consulta["turnos"])
+                or any(f.get("error") != "0" for f in registros)):
+            continue
+        truncado_sin_completa = False
+        for registro in registros:
+            clave = (consulta["id"], int(registro.get("n_turno") or 0))
+            if clave in completas:
+                registro["respuesta"] = completas[clave]
+            elif len(registro.get("respuesta", "")) >= 500:
+                truncado_sin_completa = True
+        anterior = existentes.get(consulta["id"])
+        if truncado_sin_completa and anterior \
+                and anterior.get("resultado") == "aprobado":
+            # La respuesta antigua quedó recortada a 500 caracteres y no hay
+            # copia completa: se conserva la validación previa (hecha en
+            # memoria con la respuesta íntegra) para no degradarla.
+            resultados.append(anterior)
+            continue
+        resultados.append(validar_consulta(consulta, registros, catalogo))
     escribir_csv(RUTA_CONSULTAS, CAMPOS_CONSULTAS, resultados)
     aprobadas = sum(1 for r in resultados if r["resultado"] == "aprobado")
     print(f"Revalidación: {len(resultados)} consultas completas | "

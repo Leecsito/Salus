@@ -78,4 +78,13 @@ def despachar(fase: str, mensaje: str, historial: list):
             logger.info("Handoff historial → tratamiento: presentando el plan")
             return responder_tratamiento(mensaje, [])
 
+    if siguiente_fase == "venta" and fase != "venta":
+        # Handoff a venta: el carrito y el resumen se arman en este mismo turno
+        # para que el siguiente mensaje ("pon 2", "continuar", etc.) se
+        # interprete como una instrucción sobre el carrito y no se pierda.
+        responder_venta = FASES.get("venta")
+        if responder_venta is not None:
+            logger.info("Handoff %s → venta: armando el carrito en el mismo turno", fase)
+            return responder_venta(mensaje, [])
+
     return respuesta, siguiente_fase, historial_actualizado

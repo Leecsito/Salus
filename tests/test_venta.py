@@ -7,6 +7,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from flask import Flask, session
 
+import flujo
 from historial import historial
 from producto import producto as comp_producto
 from tratamiento import tratamiento as comp_tratamiento
@@ -564,6 +565,70 @@ class EntradasTest(unittest.TestCase):
         self.assertEqual(seed["modo"], "nuevo")
         self.assertEqual(seed["items"][0]["nombre"], "Aloe Flax Elixir 450ml")
         self.assertEqual(seed["items"][0]["slug"], "aloe-flax")
+
+
+class HandoffVentaTest(unittest.TestCase):
+    def test_producto_a_venta_conserva_pon_2(self):
+        app = _app()
+        producto = _producto(pid=721, nombre="Pankreolive 170mg",
+                             precio1=20.0, cantidad=1)
+
+        def producto_falso(mensaje, historial):
+            preparar_venta([{"producto_id": 721, "cantidad": 1}], modo="nuevo")
+            return "Pankreolive 170mg disponible", "venta", []
+
+        with app.test_request_context("/"):
+            with patch.dict(flujo.FASES, {"producto": producto_falso}), \
+                 patch.object(comp_venta, "cargar_productos",
+                              _fake_cargar([producto])):
+                respuesta, fase, _ = flujo.despachar(
+                    "producto", "lo quiero comprar", [])
+                self.assertEqual(fase, "venta")
+                self.assertIn("Resumen de tu pedido", respuesta)
+                self.assertIn("Pankreolive", respuesta)
+                self.assertIn("cantidad: 1", respuesta)
+
+                respuesta2, fase2, _ = flujo.despachar("venta", "pon 2", [])
+                self.assertEqual(fase2, "venta")
+                self.assertIn("cantidad: 2", respuesta2)
+                self.assertIn("$40.00", respuesta2)
+
+    def test_tratamiento_a_venta_muestra_resumen_en_el_mismo_turno(self):
+        app = _app()
+        producto = _producto(pid=228, nombre="Aloe Flax Elixir",
+                             precio1=9.5, cantidad=1)
+        enfermedad = {
+            "id": 1, "nombre": "E", "codigo_cie10": None, "puntuacion": 1.0,
+            "coincidencias": 1, "sintomas": [],
+        }
+        tratamiento = _tratamiento_para_venta()
+
+        async def fake_enfermedades(ids, limite=3):
+            return [enfermedad]
+
+        async def fake_tratamientos(ids):
+            return {1: [tratamiento]}
+
+        async def fake_precauciones(ids):
+            return {1: ["Precaución"]}
+
+        with app.test_request_context("/"):
+            session[historial.CLAVE_SESION] = _estado_clinico()
+            with patch.object(comp_tratamiento, "buscar_enfermedades",
+                              fake_enfermedades), \
+                 patch.object(comp_tratamiento, "buscar_tratamientos",
+                              fake_tratamientos), \
+                 patch.object(comp_tratamiento, "buscar_precauciones",
+                              fake_precauciones), \
+                 patch.object(comp_venta, "cargar_productos",
+                              _fake_cargar([producto])):
+                comp_tratamiento.responder("ok", [])
+                respuesta, fase, _ = flujo.despachar(
+                    "tratamiento", "sí, lo quiero", [])
+
+        self.assertEqual(fase, "venta")
+        self.assertIn("Resumen de tu pedido", respuesta)
+        self.assertIn("Aloe Flax", respuesta)
 
 
 if __name__ == "__main__":

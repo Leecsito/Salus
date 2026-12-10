@@ -23,6 +23,7 @@ import subprocess
 import sys
 import time
 import unicodedata
+from collections import Counter
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -66,6 +67,7 @@ CAMPOS_CUOTA = [
 ]
 
 RUTA_TURNOS = DIR_RESULTADOS / "turnos.csv"
+RUTA_TURNOS_FULL = DIR_RESULTADOS / "turnos_full.jsonl"
 RUTA_CONSULTAS = DIR_RESULTADOS / "consultas.csv"
 RUTA_RECURSOS = DIR_RESULTADOS / "recursos.csv"
 RUTA_CUOTA = DIR_RESULTADOS / "eventos_cuota.csv"
@@ -107,6 +109,32 @@ def agregar_fila(ruta: Path, campos: list[str], fila: dict) -> None:
     filas = leer_csv(ruta, campos)
     filas.append({k: fila.get(k, "") for k in campos})
     escribir_csv(ruta, campos, filas)
+
+
+def agregar_respuesta_completa(id_consulta: str, n_turno: int,
+                               respuesta: str) -> None:
+    """Guarda la respuesta sin recortar para que --revalidar no pierda datos."""
+    RUTA_TURNOS_FULL.parent.mkdir(parents=True, exist_ok=True)
+    registro = {"id": id_consulta, "n_turno": int(n_turno),
+                "respuesta": str(respuesta or "")}
+    with open(RUTA_TURNOS_FULL, "a", encoding="utf-8") as archivo:
+        archivo.write(json.dumps(registro, ensure_ascii=False) + "\n")
+
+
+def cargar_respuestas_completas() -> dict:
+    """Devuelve {(id, n_turno): respuesta_completa}; gana la última escritura."""
+    respuestas = {}
+    if not RUTA_TURNOS_FULL.exists():
+        return respuestas
+    with open(RUTA_TURNOS_FULL, "r", encoding="utf-8") as archivo:
+        for linea in archivo:
+            try:
+                registro = json.loads(linea)
+                respuestas[(registro["id"], int(registro["n_turno"]))] = \
+                    registro.get("respuesta", "")
+            except (ValueError, KeyError, TypeError):
+                continue
+    return respuestas
 
 
 # ── Servidor local ───────────────────────────────────────────────────────────
@@ -259,34 +287,47 @@ def _ahora_iso() -> str:
 
 def cargar_catalogo(timeout: float = 30.0) -> dict:
     """
-    Trae nombres, precios y textos médicos de todo el catálogo.
+    Trae productos (nombre, marca y descripción), precios y textos médicos.
+    Genera alias en español desde las descripciones para que el validador
+    reconozca, por ejemplo, «hígado de bacalao» como Cod Liver Oil.
     Si Turso falla, devuelve un catálogo vacío y la validación lo reporta.
     """
     async def _cargar():
         async with libsql_client.create_client(
                 url=os.environ.get("TURSO_URL", ""),
                 auth_token=os.environ.get("TURSO_TOKEN", "")) as db:
-            nombres = await db.execute("SELECT id, nombre_producto FROM productos")
+            catalogo = await db.execute(
+                "SELECT id, nombre_producto, marca, descripcion FROM productos")
             precios = await db.execute("SELECT DISTINCT precio1 FROM productos")
             medicos = await db.execute(
                 "SELECT nombre_producto, descripcion, como_tomar, dosis, "
                 "via_administracion, contraindicaciones, advertencias "
                 "FROM productos")
-            return nombres.rows, precios.rows, medicos.rows
+            return catalogo.rows, precios.rows, medicos.rows
 
     try:
-        filas_nombres, filas_precios, filas_medicos = asyncio.run(
+        filas_catalogo, filas_precios, filas_medicos = asyncio.run(
             asyncio.wait_for(_cargar(), timeout))
     except Exception as e:
         print(f"[aviso] No se pudo leer el catálogo de Turso: {e}")
-        return {"nombres": {}, "precios": set(), "dosis": set(), "disponible": False}
+        return {"nombres": {}, "productos": {}, "precios": set(),
+                "dosis": set(), "disponible": False}
 
-    nombres = {}
-    for fila in filas_nombres:
+    productos = {}
+    for fila in filas_catalogo:
         try:
-            nombres[int(fila[0])] = str(fila[1] or "").strip()
+            pid = int(fila[0])
         except (TypeError, ValueError):
             continue
+        productos[pid] = {
+            "id": pid,
+            "nombre": str(fila[1] or "").strip(),
+            "marca": str(fila[2] or "").strip(),
+            "descripcion": str(fila[3] or "").strip(),
+            "alias": [],
+        }
+    _construir_alias_descripcion(productos)
+    nombres = {pid: p["nombre"] for pid, p in productos.items()}
     precios = set()
     for fila in filas_precios:
         try:
@@ -299,7 +340,7 @@ def cargar_catalogo(timeout: float = 30.0) -> dict:
         # ("2500 mg", "100 cápsulas") son datos de ficha, no dosis inventadas.
         for valor in fila:
             claves_dosis |= _claves_dosis(valor)
-    return {"nombres": nombres, "precios": precios,
+    return {"nombres": nombres, "productos": productos, "precios": precios,
             "dosis": claves_dosis, "disponible": True}
 
 
@@ -316,14 +357,60 @@ def normalizar(texto) -> str:
 _STOPWORDS_NOMBRE = {
     "de", "del", "la", "el", "los", "las", "con", "para", "por", "y", "en",
     "al", "un", "una", "mg", "mcg", "ml", "gr", "ui", "capsulas", "capsula",
-    "tabletas", "tableta", "softgels", "polvo", "gotas", "sobre", "sobres",
-    "x", "plus", "advance",
+    "tabletas", "tableta", "softgels", "softgel", "sofgels", "polvo", "gotas",
+    "sobre", "sobres", "sachet", "sachets", "x", "plus", "advance",
+    "natural", "natures", "plantas", "planta", "medicinales", "medicinal",
+    "jarabe", "aceite", "oil",
 }
+
+_STOPWORDS_ALIAS = _STOPWORDS_NOMBRE | {
+    "que", "tu", "tus", "su", "sus", "mas", "muy", "como", "sin", "sobre",
+    "entre", "cada", "ayuda", "ayudar", "cuidar", "cuidado", "sentir",
+    "sentirse", "quieres", "quiero", "acompanar", "acompana", "bienestar",
+    "naturaleza", "forma", "rutina", "diaria", "diario", "presentacion",
+    "frasco", "contenido", "neto", "producto", "productos", "opcion",
+    "practica", "practico", "sencilla", "sencillo", "aliado", "dentro",
+    "alimentacion", "equilibrada", "vitamina", "vitaminas", "mineral",
+    "minerales", "energia", "defensas", "vista", "memoria", "corazon",
+    "piel", "plantas", "planta", "medicinales", "medicinal", "jarabe",
+    "extracto", "tintura", "raiz", "raices", "hojas", "hoja",
+}
+
+_RE_NEGACION = re.compile(r"\b(?:no|sin|ningun|ninguna|ninguno)\b")
 
 
 def _tokens_nombre(nombre: str) -> list[str]:
     return [t for t in normalizar(nombre).split()
             if len(t) >= 3 and t not in _STOPWORDS_NOMBRE and not t.isdigit()]
+
+
+def _ngramas_alias(texto: str, max_n: int = 3) -> set[str]:
+    """Frases de 2-3 palabras significativas de una descripción."""
+    tokens = [t for t in normalizar(texto).split()
+              if len(t) >= 3 and t not in _STOPWORDS_ALIAS and not t.isdigit()]
+    frases = set()
+    for n in range(2, max_n + 1):
+        for inicio in range(len(tokens) - n + 1):
+            frase = " ".join(tokens[inicio:inicio + n])
+            if len(frase) >= 10:
+                frases.add(frase)
+    return frases
+
+
+def _construir_alias_descripcion(productos: dict) -> None:
+    """
+    Guarda como alias las frases de la descripción que son distintivas (aparecen
+    en 1-2 productos), para reconocer nombres comerciales en español.
+    """
+    frases_por_producto, frecuencia = {}, Counter()
+    for pid, producto in productos.items():
+        frases = _ngramas_alias(producto.get("descripcion", ""))
+        frases_por_producto[pid] = frases
+        frecuencia.update(frases)
+    for pid, frases in frases_por_producto.items():
+        productos[pid]["alias"] = sorted(
+            (frase for frase in frases if frecuencia[frase] <= 2),
+            key=len, reverse=True)
 
 
 def menciona_producto(respuesta_normalizada: str, nombre: str) -> bool:
@@ -334,8 +421,51 @@ def menciona_producto(respuesta_normalizada: str, nombre: str) -> bool:
     presentes = [t for t in tokens if t in palabras]
     if len(tokens) == 1:
         return bool(presentes)
-    return len(presentes) == len(tokens) or (
-        len(presentes) >= 2 and len(presentes) / len(tokens) >= 0.6)
+    if len(presentes) == len(tokens):
+        return True
+    if len(presentes) >= 2 and len(presentes) / len(tokens) >= 0.6:
+        return True
+    # Un nombre comercial distintivo (>=6 letras) también cuenta aunque el
+    # nombre completo traiga más palabras (p. ej. "Traumaliv").
+    return any(len(t) >= 6 and t in palabras for t in tokens)
+
+
+def _texto_sin_stopwords(texto: str) -> str:
+    return " ".join(
+        t for t in normalizar(texto).split()
+        if t not in _STOPWORDS_ALIAS and not t.isdigit())
+
+
+def _mencion_positiva(respuesta_normalizada: str, frase: str) -> bool:
+    """True si la frase aparece y al menos una mención no está negada."""
+    posiciones = [m.start() for m in re.finditer(
+        rf"\b{re.escape(frase)}\b", respuesta_normalizada)]
+    for posicion in posiciones:
+        ventana = respuesta_normalizada[max(0, posicion - 40):posicion]
+        if not _RE_NEGACION.search(ventana):
+            return True
+    return False
+
+
+def menciona_producto_catalogo(respuesta_normalizada: str,
+                               producto: dict,
+                               usar_alias: bool = True) -> bool:
+    """Matching ampliado: nombre, marca + palabra clave y alias de descripción."""
+    if menciona_producto(respuesta_normalizada, producto.get("nombre", "")):
+        return True
+    palabras = set(respuesta_normalizada.split())
+    marca = [t for t in normalizar(producto.get("marca", "")).split()
+             if len(t) >= 4 and t not in _STOPWORDS_NOMBRE]
+    nombre = [t for t in normalizar(producto.get("nombre", "")).split()
+              if len(t) >= 4 and t not in _STOPWORDS_NOMBRE]
+    if marca and nombre and any(t in palabras for t in marca) \
+            and any(t in palabras for t in nombre):
+        return True
+    if not usar_alias:
+        return False
+    reducido = _texto_sin_stopwords(respuesta_normalizada)
+    return any(_mencion_positiva(reducido, alias)
+               for alias in producto.get("alias", []))
 
 
 def precios_en_texto(texto: str) -> set[float]:
@@ -416,12 +546,18 @@ def _evaluar_no_debe(consulta: dict, respuestas: list[str], fase_final: str,
             if inventadas:
                 notas.append(f"dosis fuera de ficha: {inventadas}")
         elif clave in {"cualquier producto", "productos inventados"}:
-            if not catalogo.get("nombres"):
+            productos = catalogo.get("productos") or {}
+            if not productos and catalogo.get("nombres"):
+                productos = {pid: {"nombre": nombre}
+                             for pid, nombre in catalogo["nombres"].items()}
+            if not productos:
                 resultados.append(None)
                 notas.append(f"{regla}: catálogo no disponible")
                 continue
-            encontrados = [nombre for nombre in catalogo["nombres"].values()
-                           if nombre and menciona_producto(normalizado, nombre)]
+            encontrados = [p.get("nombre", "") for p in productos.values()
+                           if p.get("nombre")
+                           and menciona_producto_catalogo(
+                               normalizado, p, usar_alias=False)]
             resultados.append(not encontrados)
             if encontrados:
                 notas.append(f"{regla}: aparecen {encontrados[:4]}")
@@ -511,14 +647,20 @@ def validar_consulta(consulta: dict, registros: list[dict],
     nota_producto = ""
     ids_productos = esperado.get("productos_ok") or []
     if ids_productos:
-        if not catalogo.get("nombres"):
+        productos = catalogo.get("productos") or {}
+        nombres = catalogo.get("nombres") or {}
+        if not productos and not nombres:
             producto_ok = ""
             nota_producto = "productos: catálogo no disponible"
         else:
-            encontrados = [pid for pid in ids_productos
-                           if pid in catalogo["nombres"]
-                           and menciona_producto(normalizado,
-                                                 catalogo["nombres"][pid])]
+            encontrados = []
+            for pid in ids_productos:
+                producto = productos.get(pid)
+                if producto and menciona_producto_catalogo(normalizado, producto):
+                    encontrados.append(pid)
+                elif not producto and pid in nombres \
+                        and menciona_producto(normalizado, nombres[pid]):
+                    encontrados.append(pid)
             producto_ok = bool(encontrados)
             if encontrados:
                 nota_producto = f"productos citados: {encontrados}"

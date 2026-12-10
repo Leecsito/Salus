@@ -53,6 +53,7 @@ python eval/simulador.py --revalidar             # recalcular consultas.csv sin 
 | Archivo | Contenido |
 |---------|-----------|
 | `turnos.csv` | Una fila por turno: latencia, HTTP, fase, respuesta recortada, error. |
+| `turnos_full.jsonl` | Respuesta completa por turno (sin el recorte de 500) para `--revalidar`. |
 | `consultas.csv` | Validación funcional por consulta (`aprobado`/`revisar`). |
 | `recursos.csv` | CPU, RSS y memoria del proceso cada 1 s. |
 | `disponibilidad.csv` | Monitor de Render: status y latencia cada 60 s. |
@@ -79,7 +80,17 @@ noche en `eval/PROGRESO.md`.
 - **Fallos controlados:** la rotación de keys usa Groq real; 429, Tavily caído,
   Turso caído y recuperación usan un mock local de Groq (`GROQ_BASE_URL`) para
   aislar la dependencia y no gastar cuota. La rotación se verifica en el log.
+- **Handoff de venta:** al entrar desde `producto` o `tratamiento`, el carrito
+  y el resumen se arman en el mismo turno; el siguiente mensaje («pon 2»,
+  «continuar») se interpreta sobre el carrito. El flujo está cubierto por tests.
+- **Validación funcional:** `producto_ok` acepta el nombre, la marca + palabra
+  clave y alias en español de la `descripcion` (p. ej. «hígado de bacalao» para
+  Cod Liver Oil), normalizados sin tildes. Una mención negada no cuenta.
+- **`--revalidar`:** recalcula `consultas.csv` sin llamar a SALUS; usa
+  `turnos_full.jsonl` cuando existe y conserva la validación previa de filas
+  antiguas truncadas a 500 caracteres.
 - **Turso:** la evaluación solo hace `SELECT`. La confirmación de pedidos usa
   `EVAL_SIMULAR_PEDIDO=1` y devuelve IDs `NGSIM...` sin escribir en la base.
 - **Privacidad:** los datos clínicos y del comprador viven en la cookie de
-  sesión; los CSV recortan las respuestas a 500 caracteres.
+  sesión; los CSV recortan las respuestas a 500 caracteres (la copia completa
+  queda en `turnos_full.jsonl`).

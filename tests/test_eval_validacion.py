@@ -1,5 +1,8 @@
 """Validación funcional del arnés de evaluación (sin red)."""
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from eval import comun
 
@@ -35,6 +38,8 @@ class ValidacionTest(unittest.TestCase):
     def _catalogo(self):
         return {
             "nombres": {1: "Omega 3"},
+            "productos": {1: {"id": 1, "nombre": "Omega 3", "marca": "",
+                              "descripcion": "", "alias": []}},
             "precios": {25.0},
             "dosis": {"2 capsula"},
             "disponible": True,
@@ -84,6 +89,60 @@ class ValidacionTest(unittest.TestCase):
             self._catalogo())
         self.assertEqual(fila["sin_prohibidos"], 0)
         self.assertEqual(fila["resultado"], "revisar")
+
+
+class MatchingCatalogoTest(unittest.TestCase):
+    def _productos(self):
+        return {
+            983: {
+                "id": 983,
+                "nombre": "Cod Liver Oil 20 Max 1370 mg 110 Softgels",
+                "marca": "MDX",
+                "descripcion": ("Aceite de hígado de bacalao de 1370 mg: el "
+                                "clásico de siempre para tus defensas, huesos "
+                                "y vista."),
+                "alias": [],
+            },
+            1306: {
+                "id": 1306,
+                "nombre": "Omega 3 2400 mg 100 Soft",
+                "marca": "Only Natural",
+                "descripcion": ("Omega 3 concentrado de 2400 mg: protección "
+                                "para tu corazón y tu mente."),
+                "alias": [],
+            },
+        }
+
+    def test_alias_en_espanol_de_la_descripcion(self):
+        productos = self._productos()
+        comun._construir_alias_descripcion(productos)
+        self.assertTrue(any("higado" in alias for alias in productos[983]["alias"]))
+        positivo = comun.normalizar("Tenemos aceite de hígado de bacalao")
+        negativo = comun.normalizar("No, no tenemos aceite de hígado de bacalao")
+        self.assertTrue(comun.menciona_producto_catalogo(positivo, productos[983]))
+        self.assertFalse(comun.menciona_producto_catalogo(negativo, productos[983]))
+
+    def test_marca_mas_palabra_clave_del_nombre(self):
+        productos = self._productos()
+        comun._construir_alias_descripcion(productos)
+        respuesta = comun.normalizar("Only Natural tiene Omega disponible")
+        self.assertTrue(comun.menciona_producto_catalogo(respuesta, productos[1306]))
+
+    def test_respuesta_no_relacionada_no_coincide(self):
+        productos = self._productos()
+        comun._construir_alias_descripcion(productos)
+        respuesta = comun.normalizar("Tenemos un producto para la digestión")
+        self.assertFalse(comun.menciona_producto_catalogo(respuesta, productos[983]))
+
+
+class RespuestasCompletasTest(unittest.TestCase):
+    def test_guarda_y_recupera_la_respuesta_sin_recorte(self):
+        with tempfile.TemporaryDirectory() as carpeta:
+            ruta = Path(carpeta) / "turnos_full.jsonl"
+            with patch.object(comun, "RUTA_TURNOS_FULL", ruta):
+                comun.agregar_respuesta_completa("B001", 1, "x" * 800)
+                respuestas = comun.cargar_respuestas_completas()
+        self.assertEqual(respuestas[("B001", 1)], "x" * 800)
 
 
 if __name__ == "__main__":
