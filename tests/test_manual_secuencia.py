@@ -24,6 +24,11 @@ ANS = _p("Ansiolife 30 ml", "ansiolife-30-ml", "Tomar 20 gotas al día.")
 
 
 class SecuenciaManualTest(unittest.TestCase):
+    def setUp(self):
+        self._kb = patch.object(producto.comp_kb, "KB_BUSQUEDA", False)
+        self._kb.start()
+        self.addCleanup(self._kb.stop)
+
     def test_secuencia_completa(self):
         llamadas = {"extractor": 0, "vendedor": 0, "mensajes": []}
 
@@ -125,6 +130,11 @@ class SecuenciaManualTest(unittest.TestCase):
 
 
 class ReferenciasRecientesTest(unittest.TestCase):
+    def setUp(self):
+        self._kb = patch.object(producto.comp_kb, "KB_BUSQUEDA", False)
+        self._kb.start()
+        self.addCleanup(self._kb.stop)
+
     def _fakes(self, llamadas):
         def fake_extractor(mensaje, contexto="", producto_vigente="",
                            necesidad_vigente=""):

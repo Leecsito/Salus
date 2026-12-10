@@ -17,6 +17,11 @@ PRODUCTO = ("Strestop Gotas 60 ml. Tomar 20 gotas al día.", "producto", [])
 
 
 class AtencionTest(unittest.TestCase):
+    def setUp(self):
+        self._kb = patch.object(atencion.comp_kb, "KB_BUSQUEDA", False)
+        self._kb.start()
+        self.addCleanup(self._kb.stop)
+
     def test_necesidad_concreta_va_directo_a_producto_sin_llm(self):
         with patch.object(atencion, "llamar_groq",
                           side_effect=AssertionError("no debe llamar a atención")), \

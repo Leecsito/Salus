@@ -74,6 +74,11 @@ class RankingSQLTest(unittest.TestCase):
 class TodosLosTerminosTest(unittest.TestCase):
     """Confirma que producto.py consulta todos los términos de `busqueda`."""
 
+    def setUp(self):
+        self._kb = patch.object(producto.comp_kb, "KB_BUSQUEDA", False)
+        self._kb.start()
+        self.addCleanup(self._kb.stop)
+
     def test_consulta_todos_los_terminos(self):
         llamadas = []
 
