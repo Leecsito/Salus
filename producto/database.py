@@ -28,6 +28,7 @@ from core.config import (TURSO_URL, TURSO_TOKEN, LIMITE_PRODUCTOS,
                          MODO_PRUEBA, PRUEBA_PRODUCTOS_IDS)
 from core.logs import recortar
 from core.necesidades import expandir_necesidad
+from core.seguridad_producto import filtrar_no_bloqueados
 
 logger = logging.getLogger("salus.turso")
 
@@ -255,6 +256,7 @@ async def buscar_producto(termino: str, necesidad: str = "", presentacion: str =
         productos = await _buscar_aproximado(termino_normalizado, necesidad_normalizada,
                                               presentacion)
     logger.info("Turso ← %d fila(s)", len(productos))
+    productos = filtrar_no_bloqueados(productos)
     return productos
 
 async def buscar_por_necesidad(necesidad: str, excluir: list | None = None,
@@ -340,7 +342,7 @@ async def buscar_por_necesidad(necesidad: str, excluir: list | None = None,
     logger.info("Turso | necesidad=%r expandida a %s | %d fila(s)",
                 recortar(necesidad_n, 80), variantes[:6], len(filtrados))
     filtrados.sort(key=lambda par: par[0])
-    return [producto for _, producto in filtrados][:LIMITE_PRODUCTOS]
+    return filtrar_no_bloqueados([producto for _, producto in filtrados][:LIMITE_PRODUCTOS])
 
 # Palabras que por sí solas no identifican un producto: aparecen en muchas
 # fichas y no justifican una recomendación. El respaldo por ficha exige la
@@ -510,7 +512,7 @@ async def _buscar_por_palabras(palabras: list, excluir: set, necesidad: str = ""
                                   + [necesidad_sql, penalizacion_sql,
                                      necesidad_sql, penalizacion_sql,
                                      LIMITE_PRODUCTOS + len(excluir)])
-    return [fila for fila in filas if fila["nombre"] not in excluir]
+    return filtrar_no_bloqueados([fila for fila in filas if fila["nombre"] not in excluir])
 
 async def _buscar_aproximado(termino_normalizado: str, necesidad: str = "",
                              presentacion: str = "") -> list:
@@ -548,4 +550,4 @@ async def _buscar_aproximado(termino_normalizado: str, necesidad: str = "",
                    if similitud(p) >= UMBRAL_APROXIMADO][:LIMITE_PRODUCTOS]
     logger.info("Turso | aproximado: %d candidato(s), %d sobre el umbral %.2f",
                 len(candidatos), len(aproximados), UMBRAL_APROXIMADO)
-    return aproximados
+    return filtrar_no_bloqueados(aproximados)

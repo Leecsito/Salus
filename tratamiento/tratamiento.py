@@ -31,6 +31,7 @@ from flask import session
 
 from core.config import HISTORIAL_TURNOS
 from core.seguridad_edad import detectar_edad, mensaje_sin_producto_edad
+from core.seguridad_producto import filtrar_no_bloqueados
 from historial import historial as comp_historial
 from producto.contexto import ultimos_mensajes_texto
 from producto.producto import responder as responder_producto
@@ -264,7 +265,7 @@ def _productos_ofrecidos(resultado: dict) -> list[dict]:
                     continue
                 productos.append(producto)
                 vistos.add(pid)
-    return productos
+    return filtrar_no_bloqueados(productos)
 
 
 # ── Presentación ─────────────────────────────────────────────────────────────

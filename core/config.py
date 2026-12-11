@@ -121,6 +121,15 @@ KB_BUSQUEDA: bool = _leer_bool("KB_BUSQUEDA", True)
 # por si el negocio decide que la KB solo ofrezca productos visibles.
 KB_INCLUIR_OCULTOS: bool = _leer_bool("KB_INCLUIR_OCULTOS", True)
 
+# Productos retirados: nunca se muestran, recomiendan ni venden, aunque
+# KB_INCLUIR_OCULTOS=1. Se identifican por ID y, como respaldo, por nombre.
+PRODUCTOS_BLOQUEADOS: list[int] = _leer_ids("PRODUCTOS_BLOQUEADOS") or [1096]
+PRODUCTOS_BLOQUEADOS_NOMBRES: tuple[str, ...] = tuple(
+    n.strip().lower() for n in
+    os.environ.get("PRODUCTOS_BLOQUEADOS_NOMBRES", "alcanfor").split(",")
+    if n.strip()
+)
+
 # ── Flask ─────────────────────────────────────────────────────────────────────
 # Sin default inseguro: es obligatoria (ver validar_config).
 SECRET_KEY: str = os.environ.get("SECRET_KEY", "")

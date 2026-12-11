@@ -40,6 +40,7 @@ os.chdir(RAIZ)
 from dotenv import load_dotenv
 import libsql_client
 
+from core.config import PRODUCTOS_BLOQUEADOS
 from core.kb import normalizar, _alias_especifico, tokens_contenido
 
 load_dotenv(RAIZ / ".env")
@@ -596,6 +597,8 @@ def _construir(fuentes):
                 int(condicion["enfermedad_id"]), clave)
 
     for tratamiento_id, producto_id, orden in fuentes["tratamiento_productos"]:
+        if int(producto_id) in PRODUCTOS_BLOQUEADOS:
+            continue
         tratamiento = tratamientos.get(int(tratamiento_id)) or {}
         enfermedad_id = tratamiento.get("enfermedad_id")
         if enfermedad_id is None:
@@ -623,6 +626,8 @@ def _construir(fuentes):
                              "via": f[6] if len(f) > 6 else ""}
                  for f in fuentes["productos"]}
     for producto_id, producto in productos.items():
+        if int(producto_id) in PRODUCTOS_BLOQUEADOS:
+            continue
         para_norm = _sin_frases_relleno(normalizar(producto["para"]))
         if not para_norm:
             continue

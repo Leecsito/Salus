@@ -12,6 +12,7 @@ import re
 import unicodedata
 from core.groq_cliente import llamar_groq
 from core.logs import recortar
+from core.precios import corregir_precios
 from tratamiento.seguridad import evaluar_producto
 
 logger = logging.getLogger("salus.vendedor")
@@ -354,6 +355,8 @@ def _normalizar_respuesta(texto: str, resultados_db: list, necesidad: str,
         # Regla general: si el vendedor no nombr? el producto exacto, se antepone
         # el nombre del cat?logo para que la recomendaci?n sea verificable.
         texto = f"{resultados_db[0].get('nombre')}. {texto}"
+    mencionados = _productos_mencionados(texto, resultados_db)
+    texto = corregir_precios(texto, resultados_db, mencionados)
     return _finalizar_respuesta(texto, resultados_db, presentacion, presentacion_no_disponible)
 
 PROMPT_VENDEDOR = """Eres una persona real del equipo de Nature's Green (tienda de productos naturales) atendiendo el chat. Conversa de forma natural, cálida y breve: máximo 2 oraciones cortas (~250 caracteres sin contar el enlace), como si hablaras en el mostrador.

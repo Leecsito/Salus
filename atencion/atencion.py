@@ -14,6 +14,7 @@ from core.logs import recortar
 from core.necesidades import normalizar, pide_producto_para_necesidad
 from core.kb import pide_tratamiento
 from core.seguridad_dosis import detectar_propuesta
+from core.seguridad_producto import menciona_producto_bloqueado
 from core.seguridad_edad import (advertencia_edad, detectar_edad,
                                  filtrar_productos_por_edad,
                                  mensaje_sin_producto_edad)
@@ -135,6 +136,10 @@ def responder(mensaje_usuario: str, historial: list):
         logger.info("Atención | edad + pedido de producto → handoff directo a producto | user=%r",
                     recortar(mensaje_usuario))
         return _handoff_producto(mensaje_usuario, historial)
+
+    if menciona_producto_bloqueado(mensaje_usuario):
+        logger.info("Atención | producto bloqueado solicitado por nombre")
+        return "Ese producto no está disponible", "producto", historial
 
     # Regla de negocio: un tratamiento siempre pasa primero por el historial.
     if pide_tratamiento(mensaje_usuario):

@@ -19,7 +19,8 @@ import logging
 import libsql_client
 
 from core.config import (TURSO_URL, TURSO_TOKEN, MODO_PRUEBA,
-                         PRUEBA_PRODUCTOS_IDS, PRUEBA_ENFERMEDADES_IDS)
+                         PRUEBA_PRODUCTOS_IDS, PRUEBA_ENFERMEDADES_IDS,
+                         PRODUCTOS_BLOQUEADOS)
 
 logger = logging.getLogger("salus.tratamiento.database")
 
@@ -236,6 +237,8 @@ async def buscar_tratamientos(enfermedad_ids) -> dict:
             continue
 
         stock = _entero(fila[25])
+        if _entero(fila[11]) in PRODUCTOS_BLOQUEADOS:
+            continue
         producto = {
             "id": _entero(fila[11]),
             "nombre": _texto(fila[12]) or "Producto sin nombre",
