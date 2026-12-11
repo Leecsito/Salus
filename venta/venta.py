@@ -29,6 +29,7 @@ import unicodedata
 from flask import session
 
 from core.config import HISTORIAL_TURNOS
+from core.seguridad_producto import menciona_producto_bloqueado
 from producto.contexto import ultimos_mensajes_texto
 from producto.producto import responder as responder_producto
 from tratamiento import tratamiento as comp_tratamiento
@@ -545,6 +546,9 @@ def responder(mensaje_usuario: str, historial: list):
     - Al confirmar: `atencion`. Si pide agregar algo más: `producto`.
     """
     mensaje = (mensaje_usuario or "").strip()
+    if menciona_producto_bloqueado(mensaje):
+        logger.info("Venta | producto bloqueado solicitado por nombre")
+        return "Ese producto no está disponible", "venta", []
     estado = _leer_estado()
     seed = consumir_seed()
 

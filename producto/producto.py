@@ -24,6 +24,8 @@ from flask import has_request_context, session
 from core.config import HISTORIAL_TURNOS, LIMITE_PRODUCTOS, TAVILY_API_KEY
 from core.groq_cliente import llamar_groq, es_limite_diario
 from core.logs import recortar
+from core.seguridad_producto import (filtrar_no_bloqueados,
+                                      menciona_producto_bloqueado)
 from core.seguridad_dosis import evaluar_dosis, respuesta_dosis
 from core.seguridad_edad import (advertencia_edad, detectar_edad,
                                  filtrar_productos_por_edad,
@@ -854,6 +856,12 @@ async def ejecutar_busqueda_producto(mensaje_usuario: str, contexto: str = "",
     logger.info("Producto | mensaje=%r | contexto=%r | presentacion=%r",
                 recortar(mensaje_usuario), recortar(contexto, 120), presentacion)
 
+    if menciona_producto_bloqueado(mensaje_usuario):
+        logger.info("Producto | producto bloqueado solicitado por nombre")
+        return ("Ese producto no está disponible", "producto", "", "",
+                ofrecidos_previos,
+                _salida(None, recientes_previos, presentacion))
+
     # Small talk con conversación en curso: respuesta breve sin volver a saludar.
     if _es_small_talk(mensaje_usuario) and (contexto or ultimo):
         tema = ultimo.get("necesidad") or vigente_previo
@@ -1157,6 +1165,8 @@ async def ejecutar_busqueda_producto(mensaje_usuario: str, contexto: str = "",
                 return (MENSAJE_SIN_PRODUCTO_RELEVANTE, "producto",
                         termino or necesidad, necesidad, ofrecidos_previos,
                         _salida(None, recientes_previos, presentacion))
+
+    resultados_db = filtrar_no_bloqueados(resultados_db)
 
     # Seguridad por edad: filtra productos no aptos antes de mostrarlos.
     edad_mencionada = detectar_edad(mensaje_usuario)

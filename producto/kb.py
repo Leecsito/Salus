@@ -15,8 +15,10 @@ import libsql_client
 
 from core.config import (LIMITE_PRODUCTOS, MODO_PRUEBA, PRUEBA_PRODUCTOS_IDS,
                          PRUEBA_ENFERMEDADES_IDS, TURSO_URL, TURSO_TOKEN,
-                         KB_BUSQUEDA, KB_INCLUIR_OCULTOS)
+                         KB_BUSQUEDA, KB_INCLUIR_OCULTOS,
+                         PRODUCTOS_BLOQUEADOS)
 from core.kb import elegir_condiciones, filtrar_condiciones_especiales
+from core.seguridad_producto import filtrar_no_bloqueados
 from core.logs import recortar
 from producto.database import _COLUMNAS, _fila_a_dict
 
@@ -77,12 +79,18 @@ async def _productos_de_condiciones(condiciones: list[int], grupo: str,
     if not condiciones:
         return []
     filtro_prueba, parametros_prueba = _filtro_modo_prueba("p")
+    filtro_bloqueados = ""
+    parametros_bloqueados = []
+    if PRODUCTOS_BLOQUEADOS:
+        filtro_bloqueados = (" AND p.id NOT IN ("
+                             + _marcadores(len(PRODUCTOS_BLOQUEADOS)) + ")")
+        parametros_bloqueados = list(PRODUCTOS_BLOQUEADOS)
     sql = f"""
     SELECT {_COLUMNAS}, p.id, pc.condicion_id, pc.rol, pc.verificado, pc.prioridad
     FROM kb_producto_condicion pc
     JOIN productos AS p ON p.id = pc.producto_id
     WHERE pc.condicion_id IN ({_marcadores(len(condiciones))})
-      {filtro_prueba}{_filtro_ocultos()}
+      {filtro_prueba}{filtro_bloqueados}{_filtro_ocultos()}
     ORDER BY
         pc.verificado DESC,
         CASE pc.fuente
@@ -99,7 +107,8 @@ async def _productos_de_condiciones(condiciones: list[int], grupo: str,
     LIMIT ?
     """
     filas = await _consultar(
-        sql, list(condiciones) + parametros_prueba + [max(1, limite)])
+        sql, list(condiciones) + parametros_prueba + parametros_bloqueados
+        + [max(1, limite)])
     productos = []
     for fila in filas:
         producto = _fila_a_dict(fila[:14])
@@ -221,7 +230,7 @@ async def buscar_por_kb(mensaje: str) -> tuple[list[dict], list[dict]]:
                 recortar(mensaje, 100),
                 [(c["nombre"], c["puntaje"]) for c in condiciones[:4]],
                 len(productos))
-    return productos[:LIMITE_PRODUCTOS], condiciones
+    return filtrar_no_bloqueados(productos)[:LIMITE_PRODUCTOS], condiciones
 
 
 def formatear_recomendacion(productos: list[dict], condiciones: list[dict],

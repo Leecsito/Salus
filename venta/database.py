@@ -23,7 +23,7 @@ from libsql_client import Statement
 
 from core.config import (TURSO_URL, TURSO_TOKEN, TURSO_TOKEN_ESCRITURA,
                          MODO_PRUEBA, PRUEBA_PRODUCTOS_IDS,
-                         EVAL_SIMULAR_PEDIDO)
+                         EVAL_SIMULAR_PEDIDO, PRODUCTOS_BLOQUEADOS)
 
 logger = logging.getLogger("salus.venta.database")
 
@@ -161,6 +161,8 @@ async def _resolver_items(items: list) -> list[tuple[int, int]]:
             pid = por_nombre.get(str(item["nombre"]).strip())
         if not pid:
             continue
+        if pid in PRODUCTOS_BLOQUEADOS:
+            continue
         cantidad = max(1, _entero(item.get("cantidad"), 1))
         if pid not in cantidades:
             cantidades[pid] = 0
@@ -170,6 +172,8 @@ async def _resolver_items(items: list) -> list[tuple[int, int]]:
 
 
 async def _cargar_detalles(producto_ids: list[int]) -> list[dict]:
+    producto_ids = [pid for pid in producto_ids
+                    if pid not in PRODUCTOS_BLOQUEADOS]
     filtro_prueba, parametros_prueba = _filtro_modo_prueba()
     filas = await _consultar(
         SQL_PRODUCTOS.format(marcadores=_marcadores(len(producto_ids)),
