@@ -53,6 +53,17 @@ class FiltroFichaTest(unittest.TestCase):
         productos = [_p("Crema", "piel"), _p("Jarabe", "tos")]
         self.assertEqual(database.filtrar_por_ficha(productos, ["piel", "tos"]), [])
 
+    def test_sinonimos_especificos_conservan_producto(self):
+        casos = [
+            ("dolor de rodilla", _p("Reum-Stop", "articulaciones")),
+            ("gripe", _p("Orégano", "defensas")),
+            ("libido", _p("Maca", "deseo sexual")),
+        ]
+        for necesidad, producto_dict in casos:
+            frases = producto._frases_ficha("", necesidad, [], [])
+            quedan = database.filtrar_por_ficha([producto_dict], frases)
+            self.assertEqual(quedan, [producto_dict], necesidad)
+
 
 class FallbackFichaModoPruebaTest(unittest.TestCase):
     """KB sin productos: el respaldo por ficha no inventa alternativas."""
