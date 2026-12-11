@@ -15,7 +15,11 @@ class TestHealth(unittest.TestCase):
                           side_effect=AssertionError("health no debe llamar a Turso")):
             respuesta = self.client.get("/api/health")
         self.assertEqual(respuesta.status_code, 200)
-        self.assertEqual(respuesta.get_json(), {"status": "ok"})
+        datos = respuesta.get_json()
+        self.assertEqual(datos["status"], "ok")
+        self.assertIn("modo_prueba", datos)
+        self.assertIn("kb_busqueda", datos)
+        self.assertIn("eval_simular_pedido", datos)
 
     def test_health_deep_ok(self):
         async def ping_ok():
@@ -24,7 +28,11 @@ class TestHealth(unittest.TestCase):
         with patch.object(salus_app, "ping_turso", new=ping_ok):
             respuesta = self.client.get("/api/health?deep=1")
         self.assertEqual(respuesta.status_code, 200)
-        self.assertEqual(respuesta.get_json(), {"status": "ok", "turso": "ok"})
+        datos = respuesta.get_json()
+        self.assertEqual(datos["status"], "ok")
+        self.assertEqual(datos["turso"], "ok")
+        self.assertIn("modo_prueba", datos)
+        self.assertIn("eval_simular_pedido", datos)
 
     def test_health_deep_turso_caido_devuelve_503_json(self):
         async def ping_falla():
