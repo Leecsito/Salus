@@ -8,7 +8,8 @@ import logging
 import os
 import time
 
-from core.config import SECRET_KEY, LOGS_TOKEN, LIMITE_CHAT, validar_config
+from core.config import (SECRET_KEY, LOGS_TOKEN, LIMITE_CHAT, MODO_PRUEBA,
+                         KB_BUSQUEDA, EVAL_SIMULAR_PEDIDO, validar_config)
 from core.logs import buffer_logs, configurar_logging, recortar
 from core.salud import ping_turso
 from core.sesion import compactar_historial
@@ -107,8 +108,14 @@ def health():
         except Exception as e:
             logger.warning("Health deep | Turso no responde: %s", e)
             return jsonify({"status": "degradado", "turso": "error"}), 503
-        return jsonify({"status": "ok", "turso": "ok"})
-    return jsonify({"status": "ok"})
+        return jsonify({"status": "ok", "turso": "ok",
+                        "modo_prueba": MODO_PRUEBA,
+                        "kb_busqueda": KB_BUSQUEDA,
+                        "eval_simular_pedido": EVAL_SIMULAR_PEDIDO})
+    return jsonify({"status": "ok",
+                    "modo_prueba": MODO_PRUEBA,
+                    "kb_busqueda": KB_BUSQUEDA,
+                    "eval_simular_pedido": EVAL_SIMULAR_PEDIDO})
 
 @app.route("/api/chat", methods=["POST"])
 @limiter.limit(LIMITE_CHAT)

@@ -342,6 +342,55 @@ async def buscar_por_necesidad(necesidad: str, excluir: list | None = None,
     filtrados.sort(key=lambda par: par[0])
     return [producto for _, producto in filtrados][:LIMITE_PRODUCTOS]
 
+# Palabras que por sí solas no identifican un producto: aparecen en muchas
+# fichas y no justifican una recomendación. El respaldo por ficha exige la
+# frase completa (término, condición o alias), no una coincidencia suelta.
+_FRASES_GENERICAS = {
+    "piel", "pieles", "tos", "dolor", "dolores", "vitamina", "vitaminas",
+    "fiebre", "inflamacion", "hinchazon", "picazon", "comezon",
+    "malestar", "molestia", "molestias", "sintoma", "sintomas",
+    "salud", "bienestar", "natural", "producto", "productos",
+    "suplemento", "suplementos", "alimento", "alimentos", "comida",
+    "comidas", "cuerpo", "organismo",
+}
+
+
+def es_frase_generica(frase: str) -> bool:
+    """True si la frase es una palabra genérica sin valor de búsqueda."""
+    return _sin_acentos(frase) in _FRASES_GENERICAS
+
+
+def ficha_contiene_frase(producto: dict, frase: str) -> bool:
+    """True si nombre, para_que_sirve o descripción contienen la frase completa."""
+    frase_n = _sin_acentos(frase)
+    if not frase_n or es_frase_generica(frase_n):
+        return False
+    patron = rf"(?<![a-z0-9]){re.escape(frase_n)}(?![a-z0-9])"
+    for campo in ("nombre", "para_que_sirve", "descripcion"):
+        if re.search(patron, _sin_acentos(producto.get(campo) or "")):
+            return True
+    return False
+
+
+def filtrar_por_ficha(resultados: list, frases: list) -> list:
+    """
+    Deja solo productos cuya ficha contenga alguna frase relevante completa.
+
+    `frases` son el término, la necesidad y los nombres/alias de la condición
+    pedida. Las palabras genéricas ("piel", "tos", "dolor", "vitamina"...) se
+    ignoran: no alcanzan para recomendar un producto por sí solas.
+    """
+    limpias = []
+    for frase in frases or []:
+        frase_n = _sin_acentos(str(frase or "")).strip()
+        if frase_n and not es_frase_generica(frase_n) and frase_n not in limpias:
+            limpias.append(frase_n)
+    if not limpias:
+        return []
+    return [p for p in resultados or []
+            if any(ficha_contiene_frase(p, frase) for frase in limpias)]
+
+
 def _relevancia_producto(producto: dict, terminos: list) -> int:
     """0 = nombre, 1 = marca, 2 = descripción, 3 = sin coincidencia."""
     nombre = _sin_acentos(producto.get("nombre") or "")

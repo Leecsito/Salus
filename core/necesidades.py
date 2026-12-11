@@ -20,7 +20,7 @@ NECESIDADES = (
     "periodo", "regla", "higado", "rinon", "resaca", "animo", "muscular",
     "articular", "articulaciones", "huesos", "peso", "adelgazar", "detox",
     "colon", "hemorroides", "varices", "celulitis", "memoria",
-    "concentracion",
+    "concentracion", "libido",
 )
 
 _SOLICITUD = (
@@ -74,6 +74,8 @@ SINONIMOS_NECESIDAD = (
                         "osteoarticular", "cartilago")),
     ("ansiedad", ("ansiedad", "ansioso", "ansiosa", "nervios",
                   "nerviosismo", "estres", "calma", "relajacion")),
+    ("libido", ("libido", "deseo sexual", "apetito sexual",
+                "vitalidad sexual", "disfuncion erectil", "ereccion")),
     ("retencion_liquidos", ("retencion de liquidos", "retencion liquidos",
                             "edema", "hinchazon", "diuretico", "diuresis")),
 )

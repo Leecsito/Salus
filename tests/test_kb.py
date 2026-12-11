@@ -186,6 +186,11 @@ class RankingKbTest(_BaseKbSQLite):
         self.assertEqual(productos, [])
         self.assertEqual(condiciones, [])
 
+    def test_condicion_expone_sus_alias_para_el_respaldo(self):
+        self._alias(1, "ardor de estomago")
+        _, condiciones = self._buscar("gastritis")
+        self.assertIn("ardor de estomago", condiciones[0]["aliases"])
+
 
 class ModoPruebaYOcultoKbTest(_BaseKbSQLite):
     def setUp(self):

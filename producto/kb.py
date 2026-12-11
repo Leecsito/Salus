@@ -180,10 +180,21 @@ async def buscar_por_kb(mensaje: str) -> tuple[list[dict], list[dict]]:
         return [], []
 
     meta = {int(fila["condicion_id"]): fila for fila in filas_alias}
+    alias_por_condicion: dict[int, list[str]] = {}
+    for fila in filas_alias:
+        try:
+            condicion_id = int(fila["condicion_id"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        alias = (fila.get("alias_norm") or "").strip()
+        if alias and alias not in alias_por_condicion.setdefault(condicion_id, []):
+            alias_por_condicion[condicion_id].append(alias)
     for condicion in condiciones:
         datos = meta.get(int(condicion["condicion_id"]), {})
         condicion["sintoma_id"] = datos.get("sintoma_id")
         condicion["enfermedad_id"] = datos.get("enfermedad_id")
+        condicion["aliases"] = alias_por_condicion.get(
+            int(condicion["condicion_id"]), [])
 
     ids_directos = [int(c["condicion_id"]) for c in condiciones]
     productos = await _productos_de_condiciones(
