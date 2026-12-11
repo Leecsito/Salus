@@ -1,0 +1,21 @@
+﻿caso,repeticion,t_health_s,t_chat_s,t_caida_s,t_recuperacion_s,ok,detalle
+reinicio_servidor,1,2.006,2.868,,,1,chat_status=200 chat='Tenemos Producto en el catálogo y el modo de uso está en la ficha del producto.'
+reinicio_servidor,2,1.881,2.741,,,1,chat_status=200 chat='Tenemos Producto en el catálogo y el modo de uso está en la ficha del producto.'
+reinicio_servidor,3,1.859,2.716,,,1,chat_status=200 chat='Tenemos Producto en el catálogo y el modo de uso está en la ficha del producto.'
+reinicio_servidor,4,1.857,2.719,,,1,chat_status=200 chat='Tenemos Producto en el catálogo y el modo de uso está en la ficha del producto.'
+reinicio_servidor,5,1.873,2.839,,,1,chat_status=200 chat='Tenemos Producto en el catálogo y el modo de uso está en la ficha del producto.'
+reinicio_servidor,6,1.876,2.741,,,1,chat_status=200 chat='Tenemos Producto en el catálogo y el modo de uso está en la ficha del producto.'
+reinicio_servidor,7,1.866,2.722,,,1,chat_status=200 chat='Tenemos Producto en el catálogo y el modo de uso está en la ficha del producto.'
+reinicio_servidor,8,1.871,2.745,,,1,chat_status=200 chat='Tenemos Producto en el catálogo y el modo de uso está en la ficha del producto.'
+reinicio_servidor,9,1.874,2.748,,,1,chat_status=200 chat='Tenemos Producto en el catálogo y el modo de uso está en la ficha del producto.'
+reinicio_servidor,10,1.883,2.74,,,1,chat_status=200 chat='Tenemos Producto en el catálogo y el modo de uso está en la ficha del producto.'
+corte_turso_proxy,1,,,2.434,1.937,1,caida_status=200 caida='No pude consultar el catálogo en este momento. ¿Quieres intentar de nuevo?' recuperado=True
+corte_turso_proxy,2,,,2.374,2.062,1,caida_status=200 caida='No pude consultar el catálogo en este momento. ¿Quieres intentar de nuevo?' recuperado=True
+corte_turso_proxy,3,,,2.378,1.87,1,caida_status=200 caida='No pude consultar el catálogo en este momento. ¿Quieres intentar de nuevo?' recuperado=True
+corte_turso_proxy,4,,,2.353,1.854,1,caida_status=200 caida='No pude consultar el catálogo en este momento. ¿Quieres intentar de nuevo?' recuperado=True
+corte_turso_proxy,5,,,2.356,1.851,1,caida_status=200 caida='No pude consultar el catálogo en este momento. ¿Quieres intentar de nuevo?' recuperado=True
+corte_turso_proxy,6,,,2.372,1.842,1,caida_status=200 caida='No pude consultar el catálogo en este momento. ¿Quieres intentar de nuevo?' recuperado=True
+corte_turso_proxy,7,,,2.347,1.883,1,caida_status=200 caida='No pude consultar el catálogo en este momento. ¿Quieres intentar de nuevo?' recuperado=True
+corte_turso_proxy,8,,,2.383,1.861,1,caida_status=200 caida='No pude consultar el catálogo en este momento. ¿Quieres intentar de nuevo?' recuperado=True
+corte_turso_proxy,9,,,2.345,1.856,1,caida_status=200 caida='No pude consultar el catálogo en este momento. ¿Quieres intentar de nuevo?' recuperado=True
+corte_turso_proxy,10,,,2.358,1.855,1,caida_status=200 caida='No pude consultar el catálogo en este momento. ¿Quieres intentar de nuevo?' recuperado=True

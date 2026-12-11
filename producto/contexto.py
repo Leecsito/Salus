@@ -5,36 +5,27 @@ Convierte el historial de sesión (formato OpenAI) en un transcript plano de
 los últimos N turnos, para que el extractor y el vendedor puedan resolver
 referencias como "ese", "el otro", "y bueno?" o "y solo tienen ese?".
 
-Detalles:
-- Ignora los mensajes de sistema (prompts de fases anteriores).
-- Si un mensaje del asistente es un JSON con clave "respuesta" (p. ej. el de
-  la fase de atención), usa esa respuesta en lugar del JSON crudo.
+El historial que llega ya viene compactado por `core.sesion`; aquí solo se
+elimina el mensaje de estado y se formatea. Los prompts de fase y los JSON
+internos de clasificación no forman parte del contexto.
 """
-import json
+from core.sesion import compactar_historial
+
+
+def ultimos_mensajes_texto(historial: list, turnos: int) -> list:
+    """Últimos mensajes user/assistant, sin system ni estado, ya normalizados."""
+    return [m for m in compactar_historial(historial, turnos)
+            if m.get("role") in ("user", "assistant")]
+
 
 def formatear_contexto(historial: list, turnos: int) -> str:
     """
     Devuelve un transcript plano con los últimos `turnos` intercambios.
     Si no hay mensajes utilizables, devuelve cadena vacía.
     """
-    if not historial or turnos <= 0:
-        return ""
-
-    mensajes = [m for m in historial if m.get("role") in ("user", "assistant")]
-    mensajes = mensajes[-(turnos * 2):]
-
+    mensajes = ultimos_mensajes_texto(historial, turnos)
     lineas = []
-    for m in mensajes:
-        contenido = m.get("content", "") or ""
-        if m.get("role") == "assistant":
-            try:
-                datos = json.loads(contenido)
-                if isinstance(datos, dict) and "respuesta" in datos:
-                    contenido = str(datos["respuesta"])
-            except (ValueError, TypeError):
-                pass
-            lineas.append(f"Bot: {contenido}")
-        else:
-            lineas.append(f"Cliente: {contenido}")
-
+    for mensaje in mensajes:
+        prefijo = "Bot: " if mensaje["role"] == "assistant" else "Cliente: "
+        lineas.append(prefijo + mensaje["content"])
     return "\n".join(lineas)
