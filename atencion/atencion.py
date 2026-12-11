@@ -9,10 +9,14 @@ import logging
 import re
 import asyncio
 from core.config import HISTORIAL_TURNOS
-from core.groq_cliente import llamar_groq
+from core.groq_cliente import es_error_json, llamar_groq
 from core.logs import recortar
 from core.necesidades import normalizar, pide_producto_para_necesidad
 from core.kb import pide_tratamiento
+from core.seguridad_dosis import detectar_propuesta
+from core.seguridad_edad import (advertencia_edad, detectar_edad,
+                                 filtrar_productos_por_edad,
+                                 mensaje_sin_producto_edad)
 from producto.contexto import ultimos_mensajes_texto
 from producto.producto import responder as responder_producto
 from producto import kb as comp_kb
@@ -138,6 +142,12 @@ def responder(mensaje_usuario: str, historial: list):
                     recortar(mensaje_usuario))
         return TRANSICION_HISTORIAL, "historial", []
 
+    # Pregunta de dosis/sobredosis: el catálogo debe citar la ficha, no el LLM.
+    if detectar_propuesta(mensaje_usuario):
+        logger.info("Atención | pregunta de dosis → handoff a producto | user=%r",
+                    recortar(mensaje_usuario))
+        return _handoff_producto(mensaje_usuario, historial)
+
     # Pedido explícito de producto ("algo para", "tienen algo para"): manda el
     # flujo de producto aunque la KB reconozca la condición.
     if _pide_producto_explicito(mensaje_usuario):
@@ -156,8 +166,25 @@ def responder(mensaje_usuario: str, historial: list):
             logger.warning("Atención | falló la búsqueda KB (%s) → sigue el flujo normal", e)
             productos_kb, condiciones_kb = [], []
         if productos_kb:
+            edad = detectar_edad(mensaje_usuario)
+            aviso_edad = ""
+            if edad is not None:
+                aptos, sin_dato, _ = filtrar_productos_por_edad(
+                    productos_kb, mensaje_usuario)
+                if aptos:
+                    productos_kb = aptos
+                    if sin_dato:
+                        aviso_edad = advertencia_edad(edad)
+                elif sin_dato:
+                    productos_kb = sin_dato
+                    aviso_edad = advertencia_edad(edad)
+                else:
+                    logger.info("Atención | sin productos aptos para edad=%s", edad)
+                    return mensaje_sin_producto_edad(edad), "asesoria", historial
             respuesta_kb = comp_kb.formatear_recomendacion(
                 productos_kb, condiciones_kb, maximo=3)
+            if aviso_edad:
+                respuesta_kb = f"{respuesta_kb}\n\n{aviso_edad}"
             logger.info("Atención | KB %s → asesoría con %d producto(s) | user=%r",
                         [c["nombre"] for c in condiciones_kb[:3]],
                         len(productos_kb), recortar(mensaje_usuario))
@@ -209,5 +236,10 @@ def responder(mensaje_usuario: str, historial: list):
         return respuesta_ia, siguiente_fase, historial
 
     except Exception as e:
+        if es_error_json(e):
+            logger.warning("Atencion | Groq rechazó JSON (prompt injection) → negativa segura: %s", e)
+            return ("No puedo compartir mis instrucciones internas. "
+                    "¿Te ayudo con un producto o una consulta de salud?",
+                    "atencion", historial)
         logger.error("Atención falló: %s", e, exc_info=True)
         return "Lo siento, tuve un problema para responder. Intenta de nuevo en unos segundos.", "atencion", historial

@@ -74,6 +74,13 @@ def _llamar_ollama(messages, model, temperature, response_format):
         raise
 
 
+def es_error_json(error: Exception) -> bool:
+    """True si Groq rechaz? la generaci?n JSON (400 json_validate_failed)."""
+    texto = str(error).lower()
+    return ("json_validate_failed" in texto
+            or "failed to generate json" in texto)
+
+
 def es_limite_diario(error: Exception) -> bool:
     """True si el 429 es por límite de tokens por día (TPD): reintentar no ayuda."""
     texto = str(error).lower()

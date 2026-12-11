@@ -304,6 +304,8 @@ EXTRAS_VISIBLES = [
 # Condiciones que no están en enf_enfermedades/enf_sintomas pero aparecen
 # literalmente en fichas y son necesarias para hablar de estreñimiento.
 EXTRAS_FICHA = [
+    ("acúfenos", "sintoma", "Auditivo",
+     ("acufenos", "tinnitus", "zumbido"), ()),
     ("estreñimiento", "sintoma", "Digestivo",
      ("estrenimiento", "estreñido", "estreñida"), ()),
 ]
@@ -413,6 +415,9 @@ ALIAS_GENERICOS = {
 # Alias que se agregan a una condición por nombre normalizado. Se aplican a
 # condiciones existentes o nuevas; no crean condiciones por sí solos.
 ALIAS_EXTRA = {
+    normalizar("acúfenos"): [
+        "zumbido de oído", "me zumba el oído", "zumbido", "tinnitus",
+    ],
     normalizar("acidez o agruras"): ["ardor en el estómago", "ardor de estómago"],
     normalizar("barriga hinchada o con gases"): ["gases", "tengo gases"],
     normalizar("prostatitis"): ["problemas de próstata", "próstata"],
