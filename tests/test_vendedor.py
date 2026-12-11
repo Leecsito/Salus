@@ -111,5 +111,13 @@ class ResilienciaProductoTest(unittest.TestCase):
         self.assertIsInstance(historial, list)
 
 
+class NombreExactoTest(unittest.TestCase):
+    def test_antepone_nombre_del_catalogo_si_el_llm_no_lo_menciona(self):
+        producto_dict = _producto("Vitaminas K2+d3 40.5 g 90 C?psulas")
+        texto = vendedor._normalizar_respuesta(
+            "Tengo una opci?n para ti: vitamina D3 y K2.", [producto_dict], "")
+        self.assertIn("Vitaminas K2+d3 40.5 g 90 C?psulas", texto)
+
+
 if __name__ == "__main__":
     unittest.main()

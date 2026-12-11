@@ -183,3 +183,12 @@ SALUS completó las 100 consultas del plan de evaluación. El sistema responde d
   `[700, 654, 723, 767, 232, 766]` y el criterio ahora exige que el producto
   vendido sea el primero mostrado. El validador incluye una comprobaci?n
   general de ordinales; no se modific? ninguna otra consulta.
+
+## Correcciones posteriores a la evaluación
+
+Después de la corrida oficial se aplicaron correcciones generales de seguridad
+por edad (A025), dosis (A024), alias de acúfenos (M024), referencias como «el
+otro» (M008), máquina de estados de venta (A016) y error 400 de JSON (A022).
+Estas correcciones **no modifican los resultados de la tesis**; el detalle
+técnico, los tests y la verificación están en
+`Downloads/reporte_hallazgos.md`.
