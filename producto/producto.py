@@ -23,12 +23,13 @@ import unicodedata
 from core.config import HISTORIAL_TURNOS, LIMITE_PRODUCTOS, TAVILY_API_KEY
 from core.groq_cliente import llamar_groq, es_limite_diario
 from core.logs import recortar
+from core.necesidades import expandir_necesidad
 from core.sesion import MARCADOR_ESTADO, compactar_historial
 from producto.contexto import formatear_contexto
 from producto.extractor import extraer_termino
 from producto.database  import (buscar_producto, buscar_por_necesidad,
-                                menciona_producto, ordenar_resultados,
-                                _relevancia_producto)
+                                filtrar_por_ficha, menciona_producto,
+                                ordenar_resultados, _relevancia_producto)
 from producto import kb as comp_kb
 from producto.buscador  import buscar_en_web
 from producto.vendedor   import generar_respuesta_vendedor, requiere_campos_medicos
@@ -64,6 +65,9 @@ MENSAJE_SIN_CUOTA = ("Estoy teniendo un problema técnico para procesar tu consu
                      "Intenta de nuevo en unos minutos.")
 MENSAJE_CATALOGO_NO_DISPONIBLE = ("No pude consultar el catálogo en este momento. "
                                   "¿Quieres intentar de nuevo?")
+MENSAJE_SIN_PRODUCTO_RELEVANTE = (
+    "Por ahora no tenemos un producto para eso. "
+    "¿Quieres que te oriente con una asesoría o prefieres que revisemos tu historial?")
 
 # Palabras que marcan un dato puntual de la ficha (dispara el respaldo web
 # cuando el extractor falla o no lo marca). Incluye dosis, contraindicaciones,
@@ -190,6 +194,35 @@ def _ficha_respalda(producto: dict, necesidad: str) -> bool:
         return True
     ficha = _normalizar(f"{producto.get('descripcion') or ''} {producto.get('para_que_sirve') or ''}")
     return necesidad_n in ficha
+
+
+def _frases_ficha(termino: str, necesidad: str, condiciones_kb: list,
+                  terminos_busqueda: list) -> list[str]:
+    """
+    Frases que deben aparecer en la ficha para considerar relevante un producto.
+
+    Se usan el término, la necesidad (con sus sinónimos específicos), el
+    nombre/alias de la condición de la KB y, solo si no hay nada de lo anterior,
+    los términos de `busqueda` del extractor.
+    """
+    frases = []
+    for valor in (termino, necesidad):
+        if valor:
+            frases.append(str(valor))
+    for valor in expandir_necesidad(necesidad or ""):
+        if valor:
+            frases.append(str(valor))
+    for condicion in condiciones_kb or []:
+        for clave in ("nombre", "nombre_norm", "alias_norm"):
+            valor = condicion.get(clave)
+            if valor:
+                frases.append(str(valor))
+        for alias in condicion.get("aliases") or []:
+            if alias:
+                frases.append(str(alias))
+    if not frases:
+        frases.extend(str(t) for t in (terminos_busqueda or []) if t)
+    return frases
 
 
 def _con_stock(resultados: list) -> list:
@@ -832,12 +865,14 @@ async def ejecutar_busqueda_producto(mensaje_usuario: str, contexto: str = "",
     resultados_kb = []
     condiciones_kb = []
     busqueda_kb = False
+    kb_consultada = False
 
     # Búsqueda por KB (alias → condición → productos). Se omite en seguimientos
     # de un producto concreto, cambios de presentación y datos puntuales, donde
     # manda el estado de la conversación o la ficha del producto vigente.
     if (comp_kb.KB_BUSQUEDA and not buscar_alternativas and not presentacion
             and not termino and not (referencia or es_dato)):
+        kb_consultada = True
         try:
             resultados_kb, condiciones_kb = await comp_kb.buscar_por_kb(
                 mensaje_usuario)
@@ -993,6 +1028,23 @@ async def ejecutar_busqueda_producto(mensaje_usuario: str, contexto: str = "",
                 termino_vendedor = necesidad
             logger.info("Producto | necesidad=%r complementó la búsqueda → %d resultado(s)",
                         recortar(necesidad, 80), len(resultados_db))
+
+    # Respaldo por ficha tras la KB: solo quedan productos cuya ficha contenga
+    # el término, la necesidad o la condición/alias como frase completa. Una
+    # palabra genérica suelta ("piel", "tos", "dolor", "vitamina"...) no basta.
+    if kb_consultada and not busqueda_kb:
+        frases_ficha = _frases_ficha(termino, necesidad, condiciones_kb,
+                                     terminos_busqueda)
+        if frases_ficha:
+            resultados_db = filtrar_por_ficha(resultados_db, frases_ficha)
+            if not resultados_db:
+                logger.info("Producto | sin producto relevante en ficha para %r "
+                            "(frases=%s) → respuesta honesta",
+                            recortar(mensaje_usuario, 80),
+                            [recortar(f, 60) for f in frases_ficha[:4]])
+                return (MENSAJE_SIN_PRODUCTO_RELEVANTE, "producto",
+                        termino or necesidad, necesidad, ofrecidos_previos,
+                        _salida(None, recientes_previos, presentacion))
 
     # Si el cliente preguntó por un producto ya ofrecido (o por un dato de un
     # producto concreto), el vendedor recibe solo ese producto: no debe mezclar
