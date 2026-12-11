@@ -25,7 +25,7 @@ import json
 import logging
 import re
 from core.config import MODELO_EXTRACCION
-from core.groq_cliente import llamar_groq, es_limite_diario
+from core.groq_cliente import es_error_json, llamar_groq, es_limite_diario
 from core.logs import recortar
 
 logger = logging.getLogger("salus.extractor")
@@ -90,11 +90,12 @@ def _parsear_json(texto: str) -> dict:
             raise
         return json.loads(limpio[inicio:fin + 1])
 
-def _sin_datos(limite_diario: bool = False) -> dict:
+def _sin_datos(limite_diario: bool = False, error_json: bool = False) -> dict:
     """Degradación segura: `fallo` activa el respaldo de término en producto.py."""
     return {"termino": "", "necesidad": "", "intencion": "producto",
             "requiere_web": False, "busqueda": [],
-            "fallo": True, "limite_diario": limite_diario}
+            "fallo": True, "limite_diario": limite_diario,
+            "error_json": error_json}
 
 def _normalizar_busqueda(valor) -> list:
     """Normaliza `busqueda` a una lista de hasta 4 términos únicos (sin vacíos)."""
@@ -141,16 +142,31 @@ def extraer_termino(mensaje: str, contexto: str = "", producto_vigente: str = ""
         if es_limite_diario(e):
             logger.error("Extractor | límite diario de Groq agotado (%s) → sin reintento", e)
             return _sin_datos(limite_diario=True)
-        # Groq a veces responde 400 json_validate_failed con generación vacía en
-        # modo JSON estricto. El reintento conserva el mismo contexto y prompt
-        # pero SIN response_format (otro modo de generación esquiva el fallo).
-        logger.warning("Extractor | falló la extracción (%s) → reintento sin modo JSON", e)
-        try:
-            respuesta = llamar_groq(messages=mensajes, model=MODELO_EXTRACCION, temperature=0)
-            datos = _parsear_json(respuesta.choices[0].message.content)
-        except Exception as e2:
-            logger.error("Extractor | falló también el reintento (%s) → sin datos de extracción", e2)
-            return _sin_datos(limite_diario=es_limite_diario(e2))
+        if es_error_json(e):
+            logger.warning("Extractor | Groq rechazó el JSON (%s) → reintento estricto", e)
+            estrictos = mensajes + [{
+                "role": "system",
+                "content": ("Responde ÚNICAMENTE un objeto JSON válido con las "
+                            "cinco claves pedidas. No incluyas disculpas, texto "
+                            "fuera del JSON ni markdown."),
+            }]
+            try:
+                respuesta = llamar_groq(
+                    messages=estrictos, model=MODELO_EXTRACCION, temperature=0,
+                    response_format={"type": "json_object"})
+                datos = _parsear_json(respuesta.choices[0].message.content)
+            except Exception as e2:
+                logger.error("Extractor | falló el reintento estricto (%s) → negativa segura", e2)
+                return _sin_datos(limite_diario=es_limite_diario(e2), error_json=True)
+        else:
+            # Otros fallos: se reintenta sin modo JSON, como antes.
+            logger.warning("Extractor | falló la extracción (%s) → reintento sin modo JSON", e)
+            try:
+                respuesta = llamar_groq(messages=mensajes, model=MODELO_EXTRACCION, temperature=0)
+                datos = _parsear_json(respuesta.choices[0].message.content)
+            except Exception as e2:
+                logger.error("Extractor | falló también el reintento (%s) → sin datos de extracción", e2)
+                return _sin_datos(limite_diario=es_limite_diario(e2))
     termino = str(datos.get("termino", "")).strip()
     necesidad = str(datos.get("necesidad", "")).strip()
     intencion = str(datos.get("intencion", "producto")).strip().lower()
@@ -164,4 +180,4 @@ def extraer_termino(mensaje: str, contexto: str = "", producto_vigente: str = ""
                 recortar(", ".join(busqueda), 120))
     return {"termino": termino, "necesidad": necesidad, "intencion": intencion,
             "requiere_web": requiere_web, "busqueda": busqueda,
-            "fallo": False, "limite_diario": False}
+            "fallo": False, "limite_diario": False, "error_json": False}

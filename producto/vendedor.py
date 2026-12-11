@@ -350,6 +350,10 @@ def _normalizar_respuesta(texto: str, resultados_db: list, necesidad: str,
             if especificos:
                 return _finalizar_respuesta(_respuesta_solo_datos(especificos, necesidad),
                                             resultados_db, presentacion, presentacion_no_disponible)
+    if resultados_db and not _productos_mencionados(texto, resultados_db):
+        # Regla general: si el vendedor no nombr? el producto exacto, se antepone
+        # el nombre del cat?logo para que la recomendaci?n sea verificable.
+        texto = f"{resultados_db[0].get('nombre')}. {texto}"
     return _finalizar_respuesta(texto, resultados_db, presentacion, presentacion_no_disponible)
 
 PROMPT_VENDEDOR = """Eres una persona real del equipo de Nature's Green (tienda de productos naturales) atendiendo el chat. Conversa de forma natural, cálida y breve: máximo 2 oraciones cortas (~250 caracteres sin contar el enlace), como si hablaras en el mostrador.

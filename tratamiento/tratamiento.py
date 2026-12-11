@@ -30,6 +30,7 @@ import re
 from flask import session
 
 from core.config import HISTORIAL_TURNOS
+from core.seguridad_edad import detectar_edad, mensaje_sin_producto_edad
 from historial import historial as comp_historial
 from producto.contexto import ultimos_mensajes_texto
 from producto.producto import responder as responder_producto
@@ -504,7 +505,12 @@ def responder(mensaje_usuario: str, historial: list):
         return MENSAJE_SIN_DATOS, "historial", []
 
     mensaje = (mensaje_usuario or "").strip()
+    edad_mensaje = detectar_edad(mensaje)
     datos = _datos_clinicos()
+    if edad_mensaje is not None:
+        datos = dict(datos)
+        datos["edad"] = edad_mensaje
+
     firma = _firma_historial(datos)
     estado = _leer_estado(firma)
     presentado = bool(estado.get("presentado"))
@@ -517,6 +523,9 @@ def responder(mensaje_usuario: str, historial: list):
         return MENSAJE_ERROR, "tratamiento", []
 
     productos = _productos_ofrecidos(resultado)
+    if edad_mensaje is not None and resultado.get("enfermedades") and not productos:
+        logger.info("Tratamiento | sin productos seguros para edad=%s", edad_mensaje)
+        return mensaje_sin_producto_edad(edad_mensaje), "tratamiento", []
 
     if grave:
         logger.info("Tratamiento | señales de gravedad → solo orientación médica")

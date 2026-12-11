@@ -293,29 +293,28 @@ def _resumen(estado: dict) -> str:
 
 
 def _prompt_por_etapa(estado: dict) -> str:
-    resumen = _resumen(estado)
     etapa = estado.get("etapa", "resumen")
     if etapa == "nombre":
-        return resumen + "\n\n¿Cuál es tu nombre completo?"
+        return "¿Cuál es tu nombre completo?"
     if etapa == "telefono":
-        return resumen + "\n\n¿Cuál es tu teléfono?"
+        return "¿Cuál es tu teléfono?"
     if etapa == "confirmar":
-        return resumen + "\n\n¿Confirmas el pedido? (sí/no)"
-    return resumen + "\n\n" + INSTRUCCIONES_CARRITO
+        return "¿Confirmas el pedido? (sí/no)"
+    return _resumen(estado) + "\n\n" + INSTRUCCIONES_CARRITO
 
 
 def _avanzar_datos(estado: dict):
     if not estado.get("nombre"):
         estado["etapa"] = "nombre"
         _guardar_estado(estado)
-        return _resumen(estado) + "\n\n¿Cuál es tu nombre completo?", "venta", []
+        return "¿Cuál es tu nombre completo?", "venta", []
     if not estado.get("telefono"):
         estado["etapa"] = "telefono"
         _guardar_estado(estado)
-        return _resumen(estado) + "\n\n¿Cuál es tu teléfono?", "venta", []
+        return "¿Cuál es tu teléfono?", "venta", []
     estado["etapa"] = "confirmar"
     _guardar_estado(estado)
-    return _resumen(estado) + "\n\n¿Confirmas el pedido? (sí/no)", "venta", []
+    return "¿Confirmas el pedido? (sí/no)", "venta", []
 
 
 # ── Datos del cliente ────────────────────────────────────────────────────────
@@ -585,7 +584,23 @@ def responder(mensaje_usuario: str, historial: list):
 
     if _quiere_agregar(mensaje):
         _guardar_estado(estado)
-        return _handoff_producto(mensaje, historial)
+        respuesta_producto, fase_producto, historial_producto = _handoff_producto(
+            mensaje, historial)
+        seed = consumir_seed()
+        if seed and seed.get("items"):
+            try:
+                estado, omitidos = asyncio.run(_armar_carrito(seed, estado))
+            except Exception as e:
+                logger.error("Venta | falló el agregado al carrito: %s", e, exc_info=True)
+                return MENSAJE_ERROR_TURSO, "venta", []
+            if estado.get("items"):
+                _guardar_estado(estado)
+                respuesta = _prompt_por_etapa(estado)
+                if omitidos:
+                    respuesta = (f"Quité {omitidos} producto(s) sin stock u ocultos.\n\n"
+                                 + respuesta)
+                return respuesta, "venta", []
+        return respuesta_producto, fase_producto, historial_producto
 
     comando = _aplicar_comando_cantidad(mensaje, estado["items"])
     if comando["tipo"] == "pregunta":
@@ -618,7 +633,7 @@ def responder(mensaje_usuario: str, historial: list):
         estado["nombre"] = nombre
         estado["etapa"] = "telefono"
         _guardar_estado(estado)
-        return _resumen(estado) + "\n\n¿Cuál es tu teléfono?", "venta", []
+        return "¿Cuál es tu teléfono?", "venta", []
 
     if etapa == "telefono":
         telefono = _validar_telefono(mensaje)
@@ -628,7 +643,7 @@ def responder(mensaje_usuario: str, historial: list):
         estado["telefono"] = telefono
         estado["etapa"] = "confirmar"
         _guardar_estado(estado)
-        return _resumen(estado) + "\n\n¿Confirmas el pedido? (sí/no)", "venta", []
+        return "¿Confirmas el pedido? (sí/no)", "venta", []
 
     if etapa == "confirmar":
         if _es_confirmar(mensaje):

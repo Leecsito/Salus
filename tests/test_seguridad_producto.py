@@ -127,7 +127,7 @@ class PresentacionNoDisponibleTest(unittest.TestCase):
              patch.object(producto_mod, "generar_respuesta_vendedor", fake_vendedor):
             respuesta, fase, termino, necesidad, ofrecidos, vigente = asyncio.run(
                 producto_mod.ejecutar_busqueda_producto(
-                    "¿10 al día? para que me haga más efecto", "", {}, "cápsulas"))
+                    "¿en cápsulas? ¿cómo se toma?", "", {}, "cápsulas"))
 
         self.assertEqual(fase, "producto")
         self.assertIn("Traumaliv Plus 30 Sachet", capturado["nombres"])

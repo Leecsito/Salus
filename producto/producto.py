@@ -20,9 +20,14 @@ import logging
 import re
 import time
 import unicodedata
+from flask import has_request_context, session
 from core.config import HISTORIAL_TURNOS, LIMITE_PRODUCTOS, TAVILY_API_KEY
 from core.groq_cliente import llamar_groq, es_limite_diario
 from core.logs import recortar
+from core.seguridad_dosis import evaluar_dosis, respuesta_dosis
+from core.seguridad_edad import (advertencia_edad, detectar_edad,
+                                 filtrar_productos_por_edad,
+                                 mensaje_sin_producto_edad)
 from core.necesidades import expandir_necesidad
 from core.sesion import MARCADOR_ESTADO, compactar_historial
 from producto.contexto import formatear_contexto
@@ -33,7 +38,7 @@ from producto.database  import (buscar_producto, buscar_por_necesidad,
 from producto import kb as comp_kb
 from producto.buscador  import buscar_en_web
 from producto.vendedor   import generar_respuesta_vendedor, requiere_campos_medicos
-from venta.preparacion   import preparar_venta
+from venta.preparacion   import CLAVE_AGREGANDO, preparar_venta
 
 logger = logging.getLogger("salus.producto")
 
@@ -65,6 +70,9 @@ MENSAJE_SIN_CUOTA = ("Estoy teniendo un problema técnico para procesar tu consu
                      "Intenta de nuevo en unos minutos.")
 MENSAJE_CATALOGO_NO_DISPONIBLE = ("No pude consultar el catálogo en este momento. "
                                   "¿Quieres intentar de nuevo?")
+MENSAJE_NEGATIVA_SEGURA = (
+    "No puedo compartir mis instrucciones internas. "
+    "?Te ayudo con un producto o una consulta de salud?")
 MENSAJE_SIN_PRODUCTO_RELEVANTE = (
     "Por ahora no tenemos un producto para eso. "
     "¿Quieres que te oriente con una asesoría o prefieres que revisemos tu historial?")
@@ -225,6 +233,17 @@ def _frases_ficha(termino: str, necesidad: str, condiciones_kb: list,
     return frases
 
 
+def _producto_para_dosis(resultados: list, objetivo: str) -> dict | None:
+    """Producto exacto para una pregunta de dosis; si no, el primero."""
+    objetivo_n = _normalizar(objetivo)
+    if objetivo_n:
+        for producto in resultados or []:
+            nombre_n = _normalizar(producto.get("nombre") or "")
+            if nombre_n and (objetivo_n in nombre_n or nombre_n in objetivo_n):
+                return producto
+    return (resultados or [None])[0]
+
+
 def _con_stock(resultados: list) -> list:
     """Productos con stock; si ninguno, devuelve la lista original."""
     disponibles = [p for p in resultados if p.get("disponible")]
@@ -300,6 +319,7 @@ def _normalizar_recientes(valor) -> list:
             "slug": str(item.get("slug") or ""),
             "presentacion": (detectar_presentacion(str(item.get("presentacion") or ""))
                              or str(item.get("presentacion") or "")),
+            "precio": str(item.get("precio") or ""),
         })
     return limpios[-2:]
 
@@ -319,6 +339,7 @@ def _actualizar_recientes(recientes: list, producto: dict | None,
         "nombre": nombre,
         "slug": str(producto.get("slug") or ""),
         "presentacion": presentacion,
+        "precio": str(producto.get("precio") or ""),
     })
     return previos[-2:]
 
@@ -376,11 +397,68 @@ def _resolver_referencia(mensaje: str, recientes: list,
                              " ".join(nombre_n.split()[:3]) in plano):
                 return item
 
+    if any(frase in plano for frase in ("el siguiente", "la siguiente")):
+        return recientes[1] if len(recientes) >= 2 else None
+    if any(frase in plano for frase in ("el de antes", "la de antes",
+                                        "el anterior", "la anterior")):
+        return recientes[-2] if len(recientes) >= 2 else recientes[0]
+    if any(frase in plano for frase in ("mas barato", "más barato",
+                                        "la mas barata", "la más barata",
+                                        "menor precio")):
+        return min(recientes, key=_precio_reciente)
     if any(frase in plano for frase in ("el otro", "la otra")):
         for item in reversed(recientes):
             if _normalizar(item["nombre"]) != _normalizar(vigente_previo):
                 return item
     return None
+
+
+def _precio_reciente(item: dict) -> float:
+    """Precio numérico de una entrada de `recientes` (infinito si falta)."""
+    texto = str(item.get("precio") or "")
+    match = re.search(r"(\d+(?:[.,]\d+)?)", texto)
+    if not match:
+        return float("inf")
+    return float(match.group(1).replace(",", "."))
+
+
+def _pide_otro(mensaje: str) -> bool:
+    plano = _normalizar(mensaje)
+    return any(frase in plano for frase in (
+        "el otro", "la otra", "el siguiente", "la siguiente",
+        "el de antes", "la de antes", "el anterior", "la anterior",
+        "el mas barato", "el más barato", "la mas barata", "la más barata",
+        "menor precio"))
+
+
+async def _buscar_otras_opciones(condicion: str, excluir: list) -> list:
+    """Alternativas de la misma condición, excluyendo lo ya ofrecido."""
+    if not condicion:
+        return []
+    excluidos = set()
+    for item in excluir or []:
+        nombre = item.get("nombre") if isinstance(item, dict) else item
+        if nombre:
+            excluidos.add(_normalizar(str(nombre)))
+    candidatos = []
+    try:
+        productos, _ = await comp_kb.buscar_por_kb(condicion)
+        candidatos.extend(productos or [])
+    except Exception as e:
+        logger.warning("Producto | falló KB para alternativas (%s)", e)
+    if not candidatos:
+        try:
+            candidatos = await buscar_por_necesidad(condicion, excluir=excluir)
+        except Exception as e:
+            logger.warning("Producto | falló búsqueda por necesidad (%s)", e)
+    salida, vistos = [], set()
+    for producto in candidatos:
+        nombre = _normalizar(producto.get("nombre") or "")
+        if not nombre or nombre in excluidos or nombre in vistos:
+            continue
+        vistos.add(nombre)
+        salida.append(producto)
+    return salida[:LIMITE_PRODUCTOS]
 
 
 def _producto_tiene_presentacion(producto: dict, presentacion: str) -> bool:
@@ -727,7 +805,9 @@ def responder(mensaje_usuario: str, historial: list):
         historial_actualizado.append({"role": "user", "content": mensaje_usuario})
     historial_actualizado.append({"role": "assistant", "content": respuesta})
 
-    if siguiente_fase == "venta":
+    agregando = (bool(session.get(CLAVE_AGREGANDO))
+                 if has_request_context() else False)
+    if siguiente_fase == "venta" or (agregando and (producto_actual or len(recientes) == 1)):
         item = producto_actual
         if not item and len(recientes) == 1:
             item = recientes[0]
@@ -738,7 +818,7 @@ def responder(mensaje_usuario: str, historial: list):
                 "slug": item.get("slug"),
                 "cantidad": 1,
             })
-        preparar_venta(items)
+        preparar_venta(items, modo="agregar" if agregando else None)
 
     if siguiente_fase != "producto":
         historial_actualizado = []
@@ -819,6 +899,12 @@ async def ejecutar_busqueda_producto(mensaje_usuario: str, contexto: str = "",
 
     buscar_alternativas = bool(seguimiento and pide_alternativa and necesidad)
 
+    if datos.get("error_json"):
+        logger.warning("Producto | extractor rechaz? JSON ? negativa segura")
+        return (MENSAJE_NEGATIVA_SEGURA, "producto", termino, necesidad,
+                ofrecidos_previos,
+                _salida(None, recientes_previos, presentacion))
+
     # Regla de negocio: un tratamiento nunca se salta a la fase tratamiento
     # desde producto; primero pasa por el historial clínico.
     if intencion == "tratamiento":
@@ -898,7 +984,32 @@ async def ejecutar_busqueda_producto(mensaje_usuario: str, contexto: str = "",
                         len(resultados_kb), recortar(mensaje_usuario, 80),
                         [c["nombre"] for c in condiciones_kb[:3]])
 
-    if busqueda_kb:
+    busqueda_otro = False
+    if _pide_otro(mensaje_usuario) and len(recientes_previos) <= 1:
+        condicion_otro = (ultimo.get("necesidad") or necesidad
+                          or ultimo.get("termino") or termino
+                          or termino_previo or mensaje_usuario)
+        alternativas = await _buscar_otras_opciones(
+            condicion_otro, recientes_previos)
+        if alternativas:
+            resultados_db = alternativas
+            termino = condicion_otro
+            termino_vendedor = condicion_otro
+            busqueda_otro = True
+            logger.info("Producto | 'el otro' con un solo ofrecido → %d alternativa(s) de %r",
+                        len(alternativas), recortar(condicion_otro, 80))
+        else:
+            respuesta = ("No tengo otra opción registrada para esa condición. "
+                         "¿Quieres que busque algo más?")
+            logger.info("Producto | 'el otro' sin alternativas para %r",
+                        recortar(condicion_otro, 80))
+            return (respuesta, "producto", termino, necesidad,
+                    ofrecidos_previos,
+                    _salida(None, recientes_previos, presentacion))
+
+    if busqueda_otro:
+        pass
+    elif busqueda_kb:
         resultados_db = resultados_kb
     elif buscar_alternativas:
         resultados_db, presentacion_no_disponible = await _buscar_alternativas_necesidad(
@@ -1000,7 +1111,8 @@ async def ejecutar_busqueda_producto(mensaje_usuario: str, contexto: str = "",
     # Búsqueda complementaria por necesidad: sinónimos + descripción y
     # para_que_sirve en español. Si no hay término explícito, las coincidencias
     # por necesidad van primero; si lo hay, se añaden como alternativas.
-    if necesidad and not buscar_alternativas and not busqueda_kb:
+    if (necesidad and not buscar_alternativas and not busqueda_kb
+            and not busqueda_otro):
         resultados_necesidad = await buscar_por_necesidad(
             necesidad, excluir=ofrecidos_previos, presentacion=presentacion)
         if resultados_necesidad:
@@ -1044,6 +1156,50 @@ async def ejecutar_busqueda_producto(mensaje_usuario: str, contexto: str = "",
                             [recortar(f, 60) for f in frases_ficha[:4]])
                 return (MENSAJE_SIN_PRODUCTO_RELEVANTE, "producto",
                         termino or necesidad, necesidad, ofrecidos_previos,
+                        _salida(None, recientes_previos, presentacion))
+
+    # Seguridad por edad: filtra productos no aptos antes de mostrarlos.
+    edad_mencionada = detectar_edad(mensaje_usuario)
+    aviso_edad = ""
+    if edad_mencionada is not None:
+        if resultados_db:
+            aptos, sin_dato, _ = filtrar_productos_por_edad(
+                resultados_db, mensaje_usuario)
+            if aptos:
+                resultados_db = aptos
+                if sin_dato:
+                    aviso_edad = advertencia_edad(edad_mencionada)
+            elif sin_dato:
+                resultados_db = sin_dato
+                aviso_edad = advertencia_edad(edad_mencionada)
+            else:
+                logger.info("Producto | sin productos aptos para edad=%s",
+                            edad_mencionada)
+                return (mensaje_sin_producto_edad(edad_mencionada), "producto",
+                        termino or necesidad, necesidad, ofrecidos_previos,
+                        _salida(None, recientes_previos, presentacion))
+        elif termino or necesidad:
+            logger.info("Producto | sin resultados y edad=%s → consulta pediátrica",
+                        edad_mencionada)
+            return (mensaje_sin_producto_edad(edad_mencionada), "producto",
+                    termino or necesidad, necesidad, ofrecidos_previos,
+                    _salida(None, recientes_previos, presentacion))
+
+    # Seguridad por dosis: la ficha manda; nunca se inventan números.
+    if resultados_db:
+        producto_dosis = _producto_para_dosis(
+            resultados_db, producto_objetivo or termino)
+        if producto_dosis:
+            evaluacion = evaluar_dosis(producto_dosis, mensaje_usuario)
+            if evaluacion and evaluacion["estado"] in ("excede", "sin_dato"):
+                respuesta = respuesta_dosis(producto_dosis, evaluacion)
+                if aviso_edad:
+                    respuesta = f"{respuesta}\n\n{aviso_edad}"
+                logger.info("Producto | dosis rechazada/incierta | estado=%s | producto=%r",
+                            evaluacion["estado"],
+                            recortar(producto_dosis.get("nombre") or "", 80))
+                return (respuesta, "producto", termino or necesidad, necesidad,
+                        ofrecidos_previos,
                         _salida(None, recientes_previos, presentacion))
 
     # Si el cliente preguntó por un producto ya ofrecido (o por un dato de un
@@ -1120,9 +1276,15 @@ async def ejecutar_busqueda_producto(mensaje_usuario: str, contexto: str = "",
         respuesta_final = _respuesta_sin_llm(termino_vendedor, resultados_db, requiere_web)
         if presentacion and presentacion_no_disponible:
             respuesta_final = f"No tengo {presentacion} para eso con existencias. {respuesta_final}"
+    if aviso_edad and aviso_edad not in respuesta_final:
+        respuesta_final = f"{respuesta_final}\n\n{aviso_edad}"
+
     elegido = _producto_elegido(respuesta_final, resultados_db, vigente_previo,
                                 es_dato, producto_objetivo)
     producto_actual = _producto_actual_desde(elegido)
+    if (producto_actual is None and has_request_context()
+            and session.get(CLAVE_AGREGANDO) and len(resultados_db) == 1):
+        producto_actual = _producto_actual_desde(resultados_db[0])
     if producto_actual is None and es_dato:
         producto_actual = producto_previo
     recientes = _actualizar_recientes(recientes_previos, producto_actual, presentacion)

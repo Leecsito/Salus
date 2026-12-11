@@ -270,10 +270,13 @@ class CheckoutTest(unittest.TestCase):
                 comp_venta.responder("", [])
                 r, f, _ = comp_venta.responder("continuar", [])
                 self.assertIn("nombre completo", r.lower())
+                self.assertNotIn("Resumen de tu pedido", r)
                 r, f, _ = comp_venta.responder("Ana Pérez", [])
                 self.assertIn("teléfono", r.lower())
+                self.assertNotIn("Resumen de tu pedido", r)
                 r, f, _ = comp_venta.responder("0999999999", [])
                 self.assertIn("¿Confirmas el pedido?", r)
+                self.assertNotIn("Resumen de tu pedido", r)
                 respuesta, fase, historial_conv = comp_venta.responder("sí", [])
 
         self.assertEqual(fase, "atencion")
@@ -614,7 +617,7 @@ class HandoffVentaTest(unittest.TestCase):
         with app.test_request_context("/"):
             preparar_venta([{"producto_id": 228, "cantidad": 1}], modo="nuevo")
             with patch.object(comp_venta, "cargar_productos",
-                              _fake_cargar([aloe])), \
+                              _fake_cargar([aloe, vitamina])), \
                  patch.object(comp_venta, "responder_producto", fake_producto):
                 comp_venta.responder("", [])
                 respuesta, fase, _ = comp_venta.responder(
@@ -626,11 +629,13 @@ class HandoffVentaTest(unittest.TestCase):
                 respuesta2, fase2, _ = comp_venta.responder("continuar", [])
 
         self.assertEqual(fase, "venta")
+        self.assertIsNone(seed)
         self.assertEqual(llamadas, ["agrega también vitamina E 400"])
-        self.assertEqual(seed["modo"], "agregar")
+        self.assertIn("Vitamina E", respuesta)
+        self.assertIn("Aloe Flax", respuesta)
         self.assertEqual(fase2, "venta")
-        self.assertIn("Vitamina E", respuesta2)
-        self.assertIn("Aloe Flax", respuesta2)
+        self.assertIn("nombre completo", respuesta2.lower())
+        self.assertNotIn("Resumen de tu pedido", respuesta2)
 
     def test_producto_a_venta_conserva_pon_2(self):
         app = _app()
