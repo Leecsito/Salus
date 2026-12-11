@@ -990,7 +990,7 @@ async def ejecutar_busqueda_producto(mensaje_usuario: str, contexto: str = "",
                           or ultimo.get("termino") or termino
                           or termino_previo or mensaje_usuario)
         alternativas = await _buscar_otras_opciones(
-            condicion_otro, recientes_previos + ofrecidos_previos)
+            condicion_otro, recientes_previos)
         if alternativas:
             resultados_db = alternativas
             termino = condicion_otro
